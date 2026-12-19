@@ -4,7 +4,7 @@ An unofficial multiplayer trading game planned for Twitch viewers on Chrome. All
 
 ## Getting started
 
-Phase 4 runs locally with fictional markets by default. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
+Phase 5 runs a four-tab trading interface with fictional streamers and local multiplayer. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
 
 Use Node.js 24.21 and npm from this directory. The first install downloads development dependencies. No cloud account, deployment or paid service is required.
 
@@ -12,10 +12,17 @@ Use Node.js 24.21 and npm from this directory. The first install downloads devel
 npm ci
 npm run check
 npm test
+npm run test:ui
 npm start
 ```
 
+The browser test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER to chrome to use installed Chrome instead. Browser tests use temporary databases. The normal preview stores persistent local data in .local/preview.
+
 ## Local multiplayer
+
+Open [Luna's preview](http://127.0.0.1:8787/) and optionally [Moss's preview](http://127.0.0.1:8787/?player=Moss) in a second tab. Both are fictional local test identities. Select a stock to open Trade. The chart starts with two hours of simulated prices. Trade markers, volume, history and rankings use only confirmed local orders. The chart overlay can be dragged or hidden.
+
+Buy by entering TBucks (TB) or picking a size, then confirm in the order ticket. The presets select an amount without executing. Sell by TBuck proceeds or percentage, including 100% to close. The order unit button switches sell modes. Portfolio values use the executable sale price. The daily timer starts with the first fill. Leaderboard participation is opt-in.
 
 Miniflare runs the Worker and one SQLite Durable Object at `http://127.0.0.1:8787`. The console prints fresh tokens for Luna and Moss on each launch. State persists in the ignored .local directory. Send the first authenticated request to initialise the market. Use Ctrl+C to stop. For an emergency pause restart with environment variable PAUSED set to 1. Clear it and restart to resume. Leave this development service on loopback.
 
@@ -25,18 +32,18 @@ Send `Authorization: Bearer <token>` for HTTP. Example PowerShell session in ano
 $base = 'http://127.0.0.1:8787'
 $headers = @{ Authorization = 'Bearer ' + (Read-Host 'Local token') }
 Invoke-RestMethod "$base/market" -Headers $headers
-$payload = @{ request = [guid]::NewGuid().ToString(); order = @{ ticker = 'MINTARC'; side = 'buy'; shares = 2 } } | ConvertTo-Json
+$payload = @{ request = [guid]::NewGuid().ToString(); order = @{ ticker = 'MINTARC'; side = 'buy'; tbCents = 1000 } } | ConvertTo-Json
 Invoke-RestMethod "$base/trade" -Headers $headers -Method Post -ContentType application/json -Body $payload
 Invoke-RestMethod "$base/portfolio" -Headers $headers
 ```
 
-- GET /market, /candles?ticker=MINTARC, /portfolio, /history and /leaderboard. History returns the last 100 transactions. Candles include up to 240 closed UTC minutes plus the latest bar. Prices and OHLC are fictional dollars. Volume is executed shares. Ledger amounts use cents.
+- GET /market, /candles?ticker=MINTARC, /portfolio, /history and /leaderboard. History returns the last 100 transactions. Candles include up to 240 closed UTC minutes plus the latest bar. Prices and OHLC are in TBucks. Volume is executed shares. Ledger amounts use hundredths of a TBuck. GET /view batches the requested tab's data.
 - POST /estimate and /trade take an order as above. Buy orders also accept budget in cents instead of shares. Retry the same trade with its original request ID. POST /participation with `{"enabled":true}` to join both rankings or false to leave.
 - Use `new WebSocket('ws://127.0.0.1:8787/socket', ['market', token])` for read-only market snapshots. Each connection receives the latest full state, then updates on ticks and fills. Close when unused. On reconnect refetch candles and portfolio. Treat expired validUntil, non-open status or disconnection as unavailable.
 
 ## Optional Twitch integration
 
-The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. No extension or trading UI is included.
+The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. The preview interface is disabled in Twitch mode. No extension is included.
 
 For local OAuth testing with a registered confidential app, set TWITCH_ENABLED to 1 and supply TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET through the server process environment. Keep secrets out of the repository, browser and logs. The exact callback is `http://127.0.0.1:8787/oauth/callback`. Confirm Twitch accepts and registers this loopback URI before testing. Start with `npm start` and open `http://127.0.0.1:8787/oauth/start` in the same browser that will complete consent.
 
@@ -67,11 +74,11 @@ Run this example in `node --experimental-strip-types --input-type=module` via st
 import { Economy } from './economy.ts'
 const game = new Economy()
 game.create('player')
-game.trade('player', 'order-1', { ticker: 'MINTARC', side: 'buy', budget: 50000 })
+game.trade('player', 'order-1', { ticker: 'MINTARC', side: 'buy', tbCents: 10000 })
 console.log(game.portfolio('player'), game.history('player'))
 game.close()
 ```
 
-The default SQLite database is in memory. Pass a file path to Economy to persist sessions. Create each account once. Use a distinct request ID per trade or playback sample and reuse it on retries. Amounts are cents, quantities are whole shares and times are UTC epoch milliseconds. Budget buys take the largest affordable whole quantity within the specified budget and reject fills exceeding available cash.
+The default SQLite database is in memory. Pass a file path to Economy to persist sessions. Create each account once. Use a distinct request ID per trade or playback sample and reuse it on retries. Times are UTC epoch milliseconds. For TBuck orders, tbCents specifies exact cost or proceeds. Fractional quantities use one million lots per share. Selling by lots closes partial or complete positions. The older whole-share API remains available for compatibility.
 
 Economy settings and shared accounting live in ledger.ts. The standalone economy.ts adapter takes trusted simulation inputs. The Worker never accepts player IDs, prices or reward amounts as authoritative client inputs.

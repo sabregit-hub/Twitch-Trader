@@ -310,3 +310,59 @@ test('seeded mixed ledger reconciles realised gains, basis, cash and positions a
   }
   assert.equal(e.history('a').length, trades)
 })
+
+test('TBuck orders settle exact cents, fractional holdings and full exits', t => {
+  const { e, time } = setup(t)
+  const order = (tbCents:number, side:'buy'|'sell'='buy') => ({ ticker, side, tbCents })
+  for (const invalid of [-1, 0, 1, 1.23, NaN, Infinity, Number.MAX_SAFE_INTEGER])
+    assert.throws(() => e.trade('a','invalid',order(invalid)))
+  assert.equal(e.portfolio('a').anchor,null)
+  for (const cents of [100,1000,10000]) {
+    const q=e.estimate(order(cents))
+    assert.equal(q.total,cents)
+    assert.ok(q.shares>0 && q.shares<1)
+    const r=e.trade('a','buy'+cents,order(cents))
+    assert.equal(r.shares,q.shares)
+    assert.deepEqual(e.trade('a','buy'+cents,order(cents)),r)
+    assert.throws(()=>e.trade('a','buy'+cents,order(cents+1)),/conflict/)
+  }
+  const before=e.portfolio('a')
+  assert.equal(before.cash,988900)
+  assert.equal(before.positions[0].cost,11100)
+  assert.ok(before.equity<1000000)
+  assert.throws(()=>e.trade('a','too much',order(11100,'sell')),/holdings/)
+  const sold=e.trade('a','sell',order(1000,'sell'))
+  assert.equal(sold.total,1000)
+  const p=e.portfolio('a')
+  assert.equal(p.cash,989900)
+  assert.equal(p.realised,sold.realised)
+  assert.equal(p.realised+p.unrealised,p.allTime)
+  const lots=Math.round(p.positions[0].shares*1e6)
+  assert.throws(()=>e.trade('a','too many',{ticker,side:'sell',lots:lots+1}),/holdings/)
+  e.trade('a','all',{ticker,side:'sell',lots})
+  assert.equal(e.portfolio('a').cash,p.equity)
+  assert.deepEqual(e.portfolio('a').positions,[])
+  time.now+=1000
+  assert.deepEqual(e.estimate(order(100)),setup(t).e.estimate(order(100)))
+})
+
+test('fractional round trips and split sales never increase equity at a fixed reference', t => {
+  const {e,time}=setup(t)
+  for (const s of initial()) {
+    for(const tbCents of [2,99,100,1001,10000,12345]) {
+      time.now+=1000
+      const before=e.portfolio('a').cash
+      e.trade('a','b'+time.now,{ticker:s.ticker,side:'buy',tbCents})
+      const p=e.portfolio('a')
+      assert.ok(p.equity<=before)
+      if(p.positions[0].value>5) {
+        const lots=Math.floor(p.positions[0].shares*500000)
+        e.trade('a','half'+time.now,{ticker:s.ticker,side:'sell',lots})
+        assert.ok(e.portfolio('a').equity<=p.equity)
+      }
+      const left=e.portfolio('a').positions[0]
+      if(left.value) e.trade('a','exit'+time.now,{ticker:s.ticker,side:'sell',lots:Math.round(left.shares*1e6)})
+      assert.ok(e.portfolio('a').equity<=before)
+    }
+  }
+})

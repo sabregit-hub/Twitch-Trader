@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twitch Trader · Local market</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#9364ff"/><path d="M7 24l8-9 5 5 9-10m-7 0h7v7" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Twitch Trader</div>
+  <nav aria-label="Trading"></nav>
+  <div class="identity"><div><small>TBuck balance</small><b id="balance">—</b></div><span id="me"></span></div>
+</div></header>
+<main class="wrap">
+  <div class="heading"><h1>Market overview</h1><div class="status"><span id="connection" role="status">Connecting</span><span>Simulation</span></div></div>
+  <div id="error" role="alert"></div>
+  <section id="Market">
+    <div id="movers"></div>
+    <div class="panel">
+      <div class="panelTitle"><h2>Streamer stocks <span id="count"></span></h2>
+        <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" aria-label="Search streamers" placeholder="Search streamers"></label>
+      </div>
+      <div class="marketRow labels"><span>Streamer</span><span>Status</span><span>Price</span><span>1h change</span><span>1h trend</span><span>Viewers</span><span></span></div>
+      <div id="stocks"></div>
+    </div>
+  </section>
+  <section id="Trade" hidden>
+    <div class="tradeLayout">
+      <div class="plot"><div id="instrument"></div>
+        <div class="intervals"><div id="periods"></div><button id="markers" aria-pressed="true">Trade markers</button>
+          <button id="toggle" aria-pressed="true">Quick sizes</button><button id="fit">Fit chart</button>
+          <button id="expand" aria-label="Expand chart" title="Expand chart"><svg class="icon" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+        </div>
+        <div id="canvas">
+          <aside class="tools">
+            <button id="cursor" title="Toggle crosshair" aria-label="Toggle crosshair" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 1v8m0 6v8M1 12h8m6 0h8"/></svg></button>
+            <button id="plus" title="Zoom in" aria-label="Zoom in"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M6 10h8m-4-4v8m5-5 7 7"/></svg></button>
+            <button id="minus" title="Zoom out" aria-label="Zoom out"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M6 10h8m1 5 7 7"/></svg></button>
+          </aside>
+          <div id="chart"></div><div id="ohlc"></div>
+          <div id="quick"><div id="grip"><span>⠿</span> Quick sizes <button aria-label="Close quick sizes">×</button></div>
+            <div class="quickBody"><div class="line">Buy <span id="qcash"></span></div><div id="qbuy"></div>
+            <div class="line">Sell <span id="qheld"></span></div><div id="qsell"></div></div>
+            <div id="qstats"></div>
+          </div>
+        </div>
+        <div class="credit"><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™ © 2026 TradingView, Inc.</a>
+          <span id="utc"></span><button id="log" aria-pressed="false">log</button><button id="auto" aria-pressed="true">auto</button></div>
+        <div class="activity"><div id="feeds"><button class="active">Trades</button><button>Positions</button><button>My trades</button><span id="volume"></span></div>
+        <div id="recent"></div></div>
+      </div>
+      <form class="ticket" id="ticket">
+        <div id="flow"></div>
+        <div class="switch" id="sides"><button type="button" class="active">Buy</button><button type="button">Sell</button></div>
+        <div class="orderTitle"><b>Market order</b><div id="available"></div></div>
+        <label for="amount">Amount</label>
+        <div class="amount"><input id="amount" inputmode="decimal" autocomplete="off" value="10" maxlength="14"><button type="button" id="unit" disabled>TBucks</button></div>
+        <div id="sizes"></div>
+        <div id="estimate"></div>
+        <button id="submit" disabled>Buy</button>
+        <div id="feedback" role="status"></div>
+        <div id="holding"></div>
+      </form>
+    </div>
+  </section>
+  <section id="Portfolio" hidden>
+    <div id="summary"></div>
+    <div class="panel"><div class="panelTitle"><h2>Holdings</h2></div><div id="positions"></div></div>
+    <div class="panel"><div class="panelTitle"><h2>Transaction history</h2></div><div id="history"></div></div>
+  </section>
+  <section id="Leaderboard" hidden>
+    <div class="panel">
+      <div class="panelTitle"><div class="switch" id="ranking"><button class="active">Net worth</button><button>Trading profit</button></div>
+      <label class="opt"><input type="checkbox" id="join" disabled> Show my name and results publicly</label></div>
+      <div id="leaders"></div>
+    </div>
+  </section>
+  <footer><span>Virtual currency only · Unofficial Twitch simulator</span><a href="/licenses" target="_blank" rel="noopener">Licenses</a></footer>
+</main>
+</body>
+</html>

@@ -13,7 +13,7 @@ export interface MarketStore {
   stock(ticker: string, before: number): Stock
   mark(s: Stock, at: number): void
 }
-import { initial, flow, tick, type Stock } from './market.ts'
+import { initial, flowLots, lotsPerShare, tick, type Stock } from './market.ts'
 
 const day = 86_400_000
 export const economy = {
@@ -30,8 +30,10 @@ type Account = {
   lastLive: number | null, progress: number, rewardDay: number, earned: number
 }
 export type Order = { ticker: string } & (
-  { side: 'buy' | 'sell', shares: number, budget?: never } |
-  { side: 'buy', budget: number, shares?: never }
+  { side: 'buy' | 'sell', shares: number, budget?: never, tbCents?:never, lots?:never } |
+  { side: 'buy', budget: number, shares?: never, tbCents?:never, lots?:never } |
+  { side:'buy'|'sell', tbCents:number, shares?:never, budget?:never, lots?:never } |
+  { side:'sell', lots:number, shares?:never, budget?:never, tbCents?:never }
 )
 
 function safe(n: number) {
@@ -46,31 +48,47 @@ function key(s: string) {
 }
 
 // Round the whole fill once, against the trader, never a rounded unit price.
+function toLots(shares:number) { return safe(Math.round(shares*lotsPerShare)) }
+function fromLots(lots:number) {
+  const shares = safe(lots)/lotsPerShare
+  if (toLots(shares)!==lots) throw RangeError('Invalid quantity')
+  return shares
+}
 function fill(stock: Stock, signed: number) {
-  const result = flow(stock, signed)
-  const cents = result.execution * Math.abs(signed) * 100
+  const result = flowLots(stock, signed)
+  const cents = result.execution * (Math.abs(signed)/lotsPerShare) * 100
   const total = safe(signed > 0 ? Math.ceil(cents) : Math.floor(cents))
   return { stock: result.stock, total }
 }
 
 function quote(stock: Stock, order: Order) {
   if (order.side !== 'buy' && order.side !== 'sell') throw Error('Invalid side')
-  let shares = order.shares
-  if (order.budget !== undefined) {
-    if (order.side !== 'buy' || shares !== undefined) throw Error('Invalid budget order')
-    const budget = safe(order.budget)
+  if ([order.shares,order.budget,order.tbCents,order.lots].filter(n=>n!==undefined).length!==1)
+    throw Error('Invalid order')
+  const buy=order.side==='buy'
+  let lots:number
+  if (order.budget !== undefined || order.tbCents !== undefined) {
+    const budget = safe(order.tbCents ?? order.budget!)
+    if (!budget) throw Error('Invalid amount')
+    // Whole-share legacy budgets and TBuck orders use the same price curve.
+    // Buy the largest affordable lot count, or sell the fewest to reach the requested proceeds.
+    const step=order.budget===undefined ? 1 : lotsPerShare
+    const below = (q:number) => buy ? fill(stock,q*step).total<=budget : fill(stock,-q*step).total<budget
     let lo = 0, hi = 1
-    while (fill(stock, hi).total <= budget) hi *= 2
+    while (below(hi)) hi *= 2
     while (hi - lo > 1) {
       const mid = Math.floor((lo + hi) / 2)
-      if (fill(stock, mid).total <= budget) lo = mid
+      if (below(mid)) lo = mid
       else hi = mid
     }
-    shares = lo
-  }
-  if (!shares || !safe(shares)) throw RangeError('Invalid quantity')
-  const { total, stock: next } = fill(stock, order.side === 'buy' ? shares : -shares)
+    lots=(buy?lo:hi)*step
+  } else lots=order.lots ?? safe(order.shares!) * lotsPerShare
+  if (!lots) throw RangeError('Invalid quantity')
+  const shares=fromLots(lots)
+  const { total, stock: next } = fill(stock, buy ? lots : -lots)
+  if (order.tbCents!==undefined && total!==order.tbCents) throw Error('Below currency precision')
   if (!total) throw Error('Below currency precision')
+  if (buy && !fill(next,-lots).total) throw Error('Below currency precision')
   return { next, shares, total, unitCents: total / shares }
 }
 
@@ -151,7 +169,7 @@ export class Ledger {
 
   #positions(a: Account, before?: number) {
     return Object.entries(a.positions).map(([ticker, p]) => {
-      const value = fill(this.#stock(ticker, before), -p.shares).total
+      const value = fill(this.#stock(ticker, before), -toLots(p.shares)).total
       return { ticker, ...p, averageCents: p.cost / p.shares, value, pnl: value - p.cost }
     })
   }
@@ -211,7 +229,8 @@ export class Ledger {
 
   trade(id: string, request: string, order: Order) {
     const { ticker, side, shares, budget } = order
-    const payload = JSON.stringify([ticker, side, shares, budget])
+    const payload = JSON.stringify(order.tbCents!==undefined || order.lots!==undefined ?
+      [ticker,side,'fractional',order.tbCents,order.lots] : [ticker, side, shares, budget])
     return this.#apply(id, request, 'trade', payload, (a, now) => {
       const recent = this.#db.prepare("SELECT count(*) AS n FROM events WHERE id=? AND kind='trade' AND at>?")
         .get(id, now - 1000)!
@@ -227,16 +246,19 @@ export class Ledger {
       if (side === 'buy') {
         if (a.cash < q.total) throw Error('Insufficient cash')
         a.cash -= q.total
-        p.shares = safe(p.shares + q.shares)
+        p.shares = fromLots(toLots(p.shares) + toLots(q.shares))
         p.cost = safe(p.cost + q.total)
         a.positions[ticker] = p
       } else {
         if (p.shares < q.shares) throw Error('Insufficient holdings')
         // Allocate nearest cent from pooled cost. The final sale consumes all residual basis.
-        const basis = Number((BigInt(p.cost) * BigInt(q.shares) + BigInt(p.shares) / 2n) / BigInt(p.shares))
+        const held=BigInt(toLots(p.shares)), sold=BigInt(toLots(q.shares))
+        const basis = Number((BigInt(p.cost) * sold + held / 2n) / held)
         realised = q.total - basis
         p.cost -= basis
-        p.shares -= q.shares
+        p.shares = fromLots(Number(held-sold))
+        if (p.shares && !fill(q.next,-toLots(p.shares)).total)
+          throw Error('Below currency precision. Sell 100% instead.')
         if (!p.shares) delete a.positions[ticker]
         a.cash = safe(a.cash + q.total)
       }

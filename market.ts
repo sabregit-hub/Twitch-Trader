@@ -54,14 +54,24 @@ export function price(s: Stock) {
 // Signed hypothetical flow only. Integrate the marginal price over the whole
 // order, using the rationalised difference of sqrt(1+x²) at its endpoints.
 // At a fixed reference, splitting an order cannot improve its execution.
+export const lotsPerShare = 1_000_000
 export function flow(s: Stock, shares: number) {
-  const netShares = s.netShares + shares
-  if (!shares || !Number.isSafeInteger(shares) || !Number.isSafeInteger(netShares))
+  return execute(s, shares, 1)
+}
+
+export function flowLots(s: Stock, lots: number) {
+  return execute(s, lots, lotsPerShare)
+}
+
+function execute(s: Stock, lots: number, scale: number) {
+  const net = Math.round(s.netShares * scale) + lots
+  const netShares = net / scale
+  if (!lots || !Number.isSafeInteger(lots) || !Number.isSafeInteger(net) || Math.round(netShares*scale)!==net)
     throw RangeError('Invalid share flow')
   const a = s.netShares / s.depth
   const b = netShares / s.depth
   const average = (a + b) / (Math.hypot(1, a) + Math.hypot(1, b))
   const execution = reference(s) * (1 + config.maxImpact * average)
-    * (1 + Math.sign(shares) * config.halfSpread)
+    * (1 + Math.sign(lots) * config.halfSpread)
   return { stock: { ...s, netShares }, execution }
 }

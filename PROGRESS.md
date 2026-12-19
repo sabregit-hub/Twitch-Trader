@@ -1,3 +1,19 @@
+# Phase 5 complete — local trading interface
+
+Market, Trade, Portfolio and Leaderboard run in the local browser preview. The default server uses isolated Luna and Moss accounts, 20 simulated channels and two hours of simulated price history at first launch. Volume, recent trades and markers use actual local fills. No Twitch credentials, public deployment, paid services or browser extension involved.
+
+The Trade layout follows the supplied Axiom reference with a compact quote strip, TradingView Lightweight Charts candlesticks (1/5/15 minutes), a movable quick-size panel, right-hand ticket and activity table. Presets populate the ticket for confirmation. Per owner clarification, the interface buys by TBuck amount, including 1, 10 and 100 TB. Sells accept TB proceeds or a percentage. One TBuck equals 100 existing currency units in the ledger (one previous fictional dollar). Fixed millionths of a share allow small fills while preserving cent rounding, pooled basis and exit valuation. Legacy whole-share requests remain supported.
+
+## Verification
+
+Strict Worker, Node and browser TypeScript checks passed. All 34 regression tests passed, including fractional splits, full exits and the 24-client load test (72 orders in 514 ms, p95 184 ms). The separate headless Edge browser test passed on two players across four tabs. It covered search, chart intervals, order validation, TBuck purchases, recovery after a lost confirmation, partial and full sales, P&L countdown, opt-in/out, reconnect and narrow layouts. Inspected desktop and 390px previews. Batched tab reads and bounded read retries resolved excessive refresh requests during rapid testing.
+
+## Limits and next task
+
+The preview uses local demo sessions only. The Phase 4 live verification, data permissions and coordinated trading issues below remain open. Browser testing used Edge on Windows. Twitch page behaviour, Chrome extension permissions, fullscreen and theatre mode remain untested.
+
+**Next task — Phase 6, not started.** Package the tested UI for Manifest V3 and verify isolated mounting and single-instance navigation against a local Twitch-like fixture. Keep real Twitch integration subject to the open platform checks.
+
 # Phase 4 — local implementation tested, live verification outstanding
 
 ## Policy review
@@ -16,7 +32,7 @@ Both strict TypeScript checks and 32/32 tests passed, including four Twitch test
 
 No Twitch app credentials were available. No real OAuth, Helix, browser playback, public deployment or paid services were used. The loopback callback and empty scope request need live verification. Sessions may end on object eviction. App-secret rotation needs a link migration. Leaderboards show active Twitch sessions only. Revocations outside an active session, deletion of retained derived history and preventing repeat starting grants after unlinking remain unresolved. Browser reports cannot establish human attention. Coordinated trading risk remains open.
 
-**Next task — still Phase 4.** Verify the registered callback, minimum-scope grant, live ID match, revocation and deletion with an authorised test app. Resolve the data and reward gates before enabling live distribution. Phase 5 has not started.
+**Outstanding Phase 4 work.** Verify the registered callback, minimum-scope grant, live ID match, revocation and deletion with an authorised test app. Resolve the data and reward gates before enabling live distribution.
 
 # Phase 3 complete — local multiplayer backend
 

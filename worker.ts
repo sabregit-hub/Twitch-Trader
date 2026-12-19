@@ -3,8 +3,10 @@ import { Ledger, type Store, type Order } from './ledger.ts'
 import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.ts'
 import { Identity } from './identity.ts'
 import { initial } from './market.ts'
+import { channels } from './demo.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig }
+type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig,
+  DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 const fail = (status: number, error: string) => json({ error }, status)
@@ -13,6 +15,20 @@ export default {
   fetch(req: Request, env: Env) {
     const url = new URL(req.url)
     if (url.hostname !== '127.0.0.1') return fail(403, 'Local only')
+    if (env.DEMO && !env.TWITCH) {
+      const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'" }
+      const asset = (body:string, type:string) => new Response(body, { headers:{ ...headers, 'Content-Type':type+'; charset=utf-8' } })
+      if (url.pathname === '/') return asset(env.DEMO.html,'text/html')
+      if (url.pathname === '/app.js') return asset(env.DEMO.js,'text/javascript')
+      if (url.pathname === '/style.css') return asset(env.DEMO.css,'text/css')
+      if (url.pathname === '/licenses') return asset(env.DEMO.licenses,'text/plain')
+      if (url.pathname === '/demo-session' && req.method === 'POST' && req.headers.get('origin') === url.origin &&
+          req.headers.get('x-preview') === '1') {
+        const player = url.searchParams.get('player') === 'Moss' ? 'Moss' : 'Luna'
+        return json({ player, token: env.USERS[player] })
+      }
+    }
     const auth = req.headers.get('Authorization')
     const protocol = req.headers.get('Sec-WebSocket-Protocol')
     const token = auth?.startsWith('Bearer ') ? auth.slice(7) : protocol?.match(/^market,\s*([\w-]+)$/)?.[1]
@@ -46,9 +62,12 @@ function adapter(storage: DurableObjectStorage): Store {
 
 function orderOf(input: unknown): Order {
   if (!input || typeof input !== 'object') throw Error('Invalid order')
-  const { ticker, side, shares, budget } = input as Order
+  const { ticker, side, shares, budget, tbCents, lots } = input as Order
   if (typeof ticker !== 'string' || !/^[A-Z]{1,16}$/.test(ticker) ||
       (side !== 'buy' && side !== 'sell')) throw Error('Invalid order')
+  if ([shares,budget,tbCents,lots].filter(n=>n!==undefined).length!==1) throw Error('Invalid order')
+  if (tbCents!==undefined && Number.isSafeInteger(tbCents)) return {ticker,side,tbCents}
+  if (side==='sell' && lots!==undefined && Number.isSafeInteger(lots)) return {ticker,side,lots}
   if (side === 'buy' && budget !== undefined && shares === undefined && Number.isSafeInteger(budget))
     return { ticker, side, budget }
   if (budget !== undefined || shares === undefined || !Number.isSafeInteger(shares))
@@ -72,7 +91,7 @@ export class Market {
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx
     this.env = env
-    this.frames = new Frames(ctx.storage.sql, Date.now())
+    this.frames = ctx.storage.transactionSync(() => new Frames(ctx.storage.sql, Date.now(), !!env.DEMO))
     this.ledger = new Ledger(adapter(ctx.storage), Date.now, undefined, this.frames)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
     if (env.TWITCH) {
@@ -94,9 +113,9 @@ export class Market {
 
   snapshot() {
     const state = this.frames.snapshot(this.env.PAUSED)
-    const channels = this.audience?.current
-    if (this.audience && !channels && !this.env.PAUSED) state.status = 'stale'
-    return { ...state, channels }
+    const feed = this.env.DEMO ? channels(initial(), state.at) : this.audience?.current
+    if (this.audience && !feed && !this.env.PAUSED) state.status = 'stale'
+    return { ...state, channels:feed }
   }
 
   broadcast() {
@@ -112,7 +131,8 @@ export class Market {
     if (this.env.PAUSED) return
     const now = Date.now()
     await this.ctx.storage.setAlarm(now + interval)
-    const samples = await this.audience?.refresh()
+    const samples = this.env.DEMO && this.frames.latest().frame.at < Math.floor(now/60000)*60000
+      ? channels(initial(),now) : await this.audience?.refresh()
     if (!this.audience || this.audience.current)
       this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples))
     this.broadcast()
@@ -205,6 +225,27 @@ export class Market {
           case '/market': return json(snapshot())
           case '/portfolio': return json(this.ledger.portfolio(id))
           case '/history': return json(this.ledger.history(id, 100))
+          case '/view': {
+            const tab=url.searchParams.get('tab')
+            const p=this.ledger.portfolio(id)
+            const lines=url.searchParams.has('trends')?this.frames.trends():undefined
+            if(tab==='Market') return json({p,lines})
+            if(tab==='Leaderboard') return json({p,lines,ranks:this.rankings(),
+              pref:{enabled:!!sql.exec('SELECT 1 FROM participants WHERE id=?',id).toArray().length}})
+            const history=this.ledger.history(id,100)
+            if(tab==='Portfolio') return json({p,lines,history})
+            if(tab!=='Trade') return fail(400,'Unknown view')
+            const ticker = url.searchParams.get('ticker') ?? ''
+            const series=this.frames.history(ticker)
+            const trades = sql.exec(`SELECT at,json_extract(receipt,'$.side') side, json_extract(receipt,'$.total') total,
+              json_extract(receipt,'$.shares') shares,json_extract(receipt,'$.unitCents') unitCents
+              FROM events WHERE kind='trade' AND json_extract(receipt,'$.ticker')=? ORDER BY seq DESC LIMIT 40`,ticker).toArray()
+            const totals = sql.exec(`SELECT json_extract(receipt,'$.side') side,
+              sum(json_extract(receipt,'$.total')) amount, sum(json_extract(receipt,'$.shares')) shares
+              FROM events WHERE kind='trade' AND at>? AND json_extract(receipt,'$.ticker')=? GROUP BY side`,
+              now-300000,ticker).toArray()
+            return json({p,lines,history,series,recent:{trades,totals}})
+          }
           case '/candles': return json(this.frames.history(url.searchParams.get('ticker') ?? ''))
           case '/leaderboard': return json(this.rankings())
           case '/socket': {

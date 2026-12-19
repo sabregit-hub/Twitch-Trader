@@ -1,0 +1,121 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { chromium } from 'playwright-core'
+import { start } from './local.ts'
+
+test('simulated browser: four tabs, two players, TBuck fills, lost response, rankings and reconnect', {timeout:60000}, async t=>{
+  const path=mkdtempSync(join(tmpdir(),'trader-ui-'))
+  const server=start({Luna:'luna-token',Moss:'moss-token'},path,false,0,undefined,undefined,true)
+  t.after(async()=>{ await server.dispose(); rmSync(path,{recursive:true,force:true,maxRetries:4}) })
+  const browser=await chromium.launch({channel:process.env.TRADER_BROWSER??'msedge'})
+  t.after(async()=>browser.close())
+  const page=await browser.newPage({viewport:{width:1440,height:900}})
+  page.setDefaultTimeout(5500)
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  const base=(await server.ready).origin
+  const text = async (selector:string,value:string) => {
+    await page.locator(selector).filter({hasText:value}).first().waitFor()
+  }
+  const click = (selector:string,label:string) => page.locator(selector).getByRole('button',{name:label,exact:true}).click()
+  const get = async (route:string) => {
+    const r=await fetch(base+'/'+route,{headers:{Authorization:'Bearer luna-token'}})
+    assert.equal(r.status,200,route)
+    return r.json()
+  }
+  let interrupted=false
+  await page.routeWebSocket('**/socket', ws=>{
+    const peer=ws.connectToServer()
+    peer.onMessage(message=>{
+      if(interrupted){interrupted=false;void ws.close(); void peer.close()}
+      else ws.send(message)
+    })
+  })
+  await page.goto(base)
+  await text('#count','20')
+  assert.equal(await page.locator('#stocks button').count(),20)
+  await page.fill('#search','mint')
+  assert.equal(await page.locator('#stocks button').count(),1)
+  await page.locator('#stocks button').click()
+  await text('#instrument','MintArc')
+  await text('#recent','No player trades')
+  assert.ok(await page.locator('#chart canvas').count()>0)
+  for(const period of ['5m','15m','1m']) await click('#periods',period)
+  await page.locator('#toggle').click()
+  assert.equal(await page.isVisible('#quick'),false)
+  await page.locator('#toggle').click()
+  await page.fill('#amount','50000')
+  await text('#estimate','Insufficient cash')
+  assert.ok(await page.isDisabled('#submit'))
+  await page.fill('#amount','-1')
+  await text('#estimate','positive')
+  await click('#qbuy','1')
+  await text('#estimate','1.00 TB')
+  await page.click('#submit')
+  await text('#feedback','Bought')
+  await text('#balance','9,999.00 TB')
+  const first=await get('portfolio')
+  assert.ok(first.positions[0].shares<1)
+  assert.equal(first.cash,999900)
+  await click('#sizes','100')
+  await text('#estimate','100.00 TB')
+  await page.route('**/trade',async route=>{
+    await route.fetch()
+    await route.abort()
+  },{times:1})
+  await page.click('#submit')
+  await text('#submit','Retry buy')
+  await page.click('#submit')
+  await text('#feedback','Bought')
+  await text('#balance','9,899.00 TB')
+  assert.equal((await get('history')).length,2)
+  await click('#feeds','My trades')
+  await text('#recent','100.00 TB')
+  await click('#feeds','Positions')
+  await text('#recent','MINTARC')
+  await click('nav','Portfolio')
+  await text('#summary','Resets in')
+  await text('#history','100.00 TB')
+  await text('#positions','MINTARC')
+  await click('nav','Leaderboard')
+  await text('#leaders','No players')
+  await page.check('#join')
+  await text('#leaders','Luna')
+  await click('#ranking','Trading profit')
+  await text('#leaders','Trading profit')
+  await page.uncheck('#join')
+  await text('#leaders','No players')
+  await click('nav','Trade')
+  await click('#qsell','10')
+  await text('#estimate','10.00 TB')
+  await page.click('#submit')
+  await text('#feedback','Sold')
+  await text('#balance','9,909.00 TB')
+  await click('#qsell','100%')
+  await page.click('#submit')
+  await text('#feedback','Sold')
+  await text('#qheld','0 MINTARC')
+  assert.deepEqual((await get('portfolio')).positions,[])
+  const moss=await browser.newPage()
+  await moss.goto(base+'/?player=Moss')
+  await moss.locator('#stocks button').first().click()
+  await moss.waitForSelector('#submit:enabled')
+  interrupted=true
+  await moss.click('#submit')
+  await text('#connection','Disconnected')
+  assert.ok(await page.isDisabled('#submit'))
+  await text('#connection','Connected')
+  await click('#feeds','Trades')
+  await text('#recent','10.00 TB')
+  assert.equal((await get('history')).length,4)
+  await page.setViewportSize({width:390,height:844})
+  for(const dest of ['Market','Trade','Portfolio','Leaderboard']){
+    await click('nav',dest)
+    await page.waitForTimeout(280)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),dest+' overflows viewport')
+  }
+  assert.deepEqual(errors,[])
+})

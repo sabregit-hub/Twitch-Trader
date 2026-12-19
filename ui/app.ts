@@ -1,0 +1,473 @@
+import { createChart, createSeriesMarkers, CandlestickSeries, PriceScaleMode, type UTCTimestamp } from 'lightweight-charts'
+import type { Ledger } from '../ledger.ts'
+import { lotsPerShare } from '../market.ts'
+import { icon, avatar, spark } from './art.ts'
+
+type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number }
+type Stock = { ticker:string, price:number, candle:Omit<Candle,'at'> }
+type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],
+  channels:Record<string,{display:string,live:boolean,viewers:number}> }
+type Trade = ReturnType<Ledger['trade']>
+type Activity = { trades:Trade[], totals:{side:string,amount:number,shares:number}[] }
+type Ranking = { id:string, rank:number, equity:number, allTime:number, daily:number }
+type Board = { netWorth:Ranking[], tradingProfit:Ranking[] }
+const $ = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
+const html = (id:string, content:string) => { $('#'+id).innerHTML = content }
+const escape = (v:string) => v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const decimal = new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const price = (v:number) => decimal.format(v)+' TB'
+const money = (c:number) => price(c/100)
+const sign = (v:number) => v>0?'+':''
+const tone = (v:number) => v>0?'up':v<0?'down':'neutral'
+const change = (v:number,pct=false) => `<strong class="${tone(v)}">${sign(v)}${pct?v.toFixed(2)+'%':money(v)}</strong>`
+const row = (label:string,value:string) => `<div class="line"><span>${label}</span><b>${value}</b></div>`
+const empty = (text:string) => `<p class="empty">${text}</p>`
+const grid = (heads:string[], rows:string[][], none:string) => rows.length ?
+  `<div class="scroll"><table><thead><tr>${heads.map(v=>'<th>'+v+'</th>').join('')}</tr></thead><tbody>${
+  rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')}</tbody></table></div>` : empty(none)
+const time = (at:number) => new Date(at).toLocaleTimeString('en-GB')
+const tabs = ['Market','Trade','Portfolio','Leaderboard']
+let tab = 'Market', ticker = 'MINTARC', token = '', player = '', frame: Snapshot | undefined
+let portfolio: ReturnType<Ledger['portfolio']> | undefined
+let trends:Record<string,number[]> = {}, trendsAt = 0, board:Board | undefined
+let linked = false, closed = false, generation = 0, rankBy:keyof Board = 'netWorth'
+let socket:WebSocket | undefined, reconnect = 500, retryTimer = 0, refreshTimer = 0
+const amount = $<HTMLInputElement>('#amount'), unit = $<HTMLButtonElement>('#unit')
+let percentage=false
+const submit = $<HTMLButtonElement>('#submit'), join = $<HTMLInputElement>('#join')
+let sell = false, submitting = false, quoteID = 0, quoteTimer = 0
+let pending: { request:string, order: ReturnType<typeof order> } | undefined
+let bars:Candle[] = [], minutes = 1, lastChart = '', feed='Trades', showMarkers=true
+let recentTrades:Trade[] = [], mine:Trade[] = []
+const green = '#00ad8b', red = '#ec264c'
+const chart = createChart($('#chart'), {
+  autoSize:true, layout:{ background:{color:'transparent'},textColor:'#9a9aaf',fontFamily:'Inter, sans-serif',fontSize:11 },
+  grid:{ vertLines:{color:'#222428'},horzLines:{color:'#222428'} },
+  timeScale:{timeVisible:true,secondsVisible:false,borderColor:'#333341'},
+  rightPriceScale:{borderColor:'#292a31',scaleMargins:{top:.14,bottom:.08}}
+})
+const candles = chart.addSeries(CandlestickSeries,{upColor:green,downColor:red,wickUpColor:green,wickDownColor:red,borderVisible:false})
+const markers = createSeriesMarkers(candles,[])
+
+class Rejected extends Error {}
+async function api<T>(path:string, data?:unknown, retry=true):Promise<T> {
+  const r = await fetch('/'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    signal:AbortSignal.timeout(7000),...(data?{method:'POST',body:JSON.stringify(data)}:{})})
+  const result = await r.json()
+  if (!r.ok) {
+    if (retry && r.status===429 && (!data || path==='estimate')) {
+      await new Promise(resolve=>setTimeout(resolve,1050))
+      return api<T>(path,data,false)
+    }
+    if(r.status===401) socket?.close()
+    throw new Rejected(result.error || 'Request rejected')
+  }
+  return result
+}
+const active = () => linked && frame?.status === 'open' && frame.validUntil>Date.now()
+function status() {
+  const text = !linked ? 'Disconnected' : frame?.status==='paused'?'Paused':active()?'Connected':'Stale prices'
+  $('#connection').textContent = text
+  $('#connection').className = active()?'up':'down'
+  if(!active()) submit.disabled = true
+  const left = portfolio?.resetAt
+  const seconds = left ? Math.max(0,Math.ceil((left-Date.now())/1000)) : 0
+  document.querySelectorAll('.clock').forEach(el => el.textContent = left ?
+    'Resets in '+[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':') :
+    'Starts on first trade')
+}
+function info(s:Stock) {
+  const i = frame!.stocks.indexOf(s), channel = frame!.channels[s.ticker]
+  const points = [...(trends[s.ticker]??[]),s.price]
+  const pct = (s.price/points[0]-1)*100
+  const name = `<span class="name">${avatar(i)}<span><b>${escape(channel.display)}</b><small>${s.ticker}</small></span></span>`
+  const live = `<span class="live ${channel.live?'on':''}">${channel.live?'Live':'Offline'}</span>`
+  return {i,channel,points,pct,name,live}
+}
+function market() {
+  if(!frame) return
+  const all = frame.stocks.map(s=>({s,...info(s)}))
+  const sorted = [...all].sort((a,b)=>b.pct-a.pct)
+  html('movers',[sorted[0],sorted.at(-1)!].map(({s,points,pct,name},i)=>{
+    const dir = i?'down':'up'
+    if((i && pct>=0)||(!i && pct<=0)) return empty(i?'No decliners this hour':'No gainers this hour')
+    return `<button class="panel mover ${dir}" data-stock="${s.ticker}">
+      <span class="kicker">${icon(dir)} Top ${i?'loser':'gainer'} <span>1h</span></span>
+      ${name}<span class="spot">${price(s.price)} ${change(pct,true)}</span>
+      ${spark(points,'hero'+i,true)}</button>`
+  }).join(''))
+  const query = $<HTMLInputElement>('#search').value.trim().toLowerCase()
+  const filtered = all.filter(({s,channel})=>(channel.display+' '+s.ticker).toLowerCase().includes(query))
+  $('#count').textContent = String(filtered.length)
+  html('stocks',filtered.map(({s,i,channel,live,name,pct,points})=>
+    `<button class="marketRow" data-stock="${s.ticker}">${name}<span>${live}</span>
+    <b>${price(s.price)}</b>${change(pct,true)}
+    <span class="${tone(pct)}">${spark(points,'trend'+i)}</span>
+    <span>${channel.live?channel.viewers.toLocaleString('en-US'):'—'}</span>${icon('arrow')}</button>`
+  ).join('')||empty('No matching streamers'))
+}
+function daily() {
+  const p = portfolio!
+  return `<div class="daily"><span>Daily P&amp;L</span><div>${change(p.daily)} ${p.dailyPercent===null?'':change(p.dailyPercent,true)}</div><small class="clock"></small></div>`
+}
+function account() {
+  if(!portfolio) return
+  const p = portfolio
+  $('#balance').textContent = money(p.cash)
+  if(tab==='Portfolio') {
+    html('summary',`<div class="panel totals"><div><span>Portfolio value</span><div>${money(p.equity)}</div><small>Cash ${money(p.cash)}</small></div>${daily()}
+    <div>${row('All-time P&L',change(p.allTime))}${row('Realised',change(p.realised))}${row('Unrealised',change(p.unrealised))}${row('Viewing income',money(p.income))}</div></div>`)
+    html('positions',grid(['Stock','Shares','Avg. entry','Exit value','Position P&L'],p.positions.map(x=>[
+      `<button class="link" data-stock="${x.ticker}">${x.ticker}</button>`,String(x.shares),money(x.averageCents),money(x.value),change(x.pnl)
+    ]),'No holdings yet. Select a streamer in Market to trade.'))
+  }
+  if(tab==='Trade') {
+    const position = p.positions.find(x=>x.ticker===ticker)
+    html('available',money(p.cash))
+    const metrics = stat('Shares',String(position?.shares??0))+stat('Avg. entry',position?money(position.averageCents):'—')+
+      stat('Holding',money(position?.value??0))+stat('P&L',change(position?.pnl??0))
+    html('holding','<div class="metrics">'+metrics+'</div>'+daily()+row('Portfolio value',money(p.equity))+row('All-time P&L',change(p.allTime)))
+    html('qstats',metrics)
+    html('qcash',money(p.cash)); html('qheld',(position?.shares??0)+' '+ticker)
+    presets()
+    activity()
+  }
+  status()
+}
+const stat = (label:string,value:string) => '<div><small>'+label+'</small><b>'+value+'</b></div>'
+function flow(data:Activity) {
+  const buy=data.totals.find(x=>x.side==='buy'), sale=data.totals.find(x=>x.side==='sell')
+  const b=buy?.amount??0, s=sale?.amount??0
+  html('flow',stat('5m vol',money(b+s))+stat('Buys','<span class="up">'+money(b)+'</span>')+
+    stat('Sells','<span class="down">'+money(s)+'</span>')+stat('Net vol',change(b-s))+
+    '<div class="ratio" style="--split:'+(b+s?100*b/(b+s):50)+'%"></div>')
+}
+function activity() {
+  if(feed==='Positions') {
+    html('recent',grid(['Stock','Shares','Avg. entry','Exit value','Position P&L'],(portfolio?.positions??[]).map(p=>[
+      `<button class="link" data-stock="${p.ticker}">${p.ticker}</button>`,String(p.shares),money(p.averageCents),money(p.value),change(p.pnl)
+    ]),'No positions yet.'))
+    return
+  }
+  const trades=feed==='Trades'?recentTrades:mine
+  html('recent',grid(['Time','Stock','Side','Fill price','Shares','Total'],trades.map(r=>[time(r.at),ticker,
+    `<b class="${r.side==='buy'?'up':'down'}">${r.side}</b>`,money(r.unitCents),String(r.shares),money(r.total)]),
+    'No '+(feed==='Trades'?'player trades':'fills')+' for '+ticker+' yet.'))
+}
+function ohlc(c?:Omit<Candle,'at'|'volume'>) {
+  if(!c) return
+  html('ohlc',ticker+' / TB · '+minutes+'m  <span class="'+(c.close>=c.open?'up':'down')+'">'+
+    ['O','H','L','C'].map((x,i)=>x+' '+[c.open,c.high,c.low,c.close][i].toFixed(2)).join('  ')+'</span>')
+}
+chart.subscribeCrosshairMove(p=>{
+  const c=p.seriesData.get(candles)
+  if(c && 'open' in c) ohlc(c)
+  else ohlc(candles.data().at(-1) as Candle|undefined)
+})
+function draw() {
+  if(!bars.length) return
+  const grouped = new Map<number,Candle>()
+  for(const b of bars) {
+    const at = Math.floor(b.at/(minutes*60000))*minutes*60
+    const c = grouped.get(at)
+    if (!c) grouped.set(at,{...b})
+    else { c.high = Math.max(c.high,b.high); c.low = Math.min(c.low,b.low); c.close = b.close }
+  }
+  candles.setData([...grouped].map(([time,c])=>({...c,time:time as UTCTimestamp})))
+  ohlc([...grouped.values()].at(-1))
+  const seen=new Set<string>()
+  markers.setMarkers(showMarkers?[...recentTrades].reverse().flatMap(r=>{
+    const time=Math.floor(r.at/(minutes*60000))*minutes*60 as UTCTimestamp
+    if(!grouped.has(time)||seen.has(time+r.side)) return []
+    seen.add(time+r.side)
+    const buy=r.side==='buy'
+    return [{ time, position:buy?'belowBar' as const:'aboveBar' as const,
+      color:buy?'#32e4b6':'#ff416c',shape:'circle' as const,size:.65,text:buy?'B':'S' }]
+  }):[])
+  if(lastChart!==ticker+minutes) { chart.timeScale().fitContent(); lastChart=ticker+minutes }
+  const volume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+b.volume,0)
+  $('#volume').textContent = '1h volume · '+Number(volume.toFixed(6))+(volume===1?' share':' shares')
+}
+function trade() {
+  const s = frame?.stocks.find(x=>x.ticker===ticker)
+  if(!s) return
+  const {name,live,pct} = info(s)
+  const hour=bars.filter(b=>b.at>frame!.minute-3600000)
+  const hi=hour.length?price(Math.max(...hour.map(c=>c.high))):'—'
+  const lo=hour.length?price(Math.min(...hour.map(c=>c.low))):'—'
+  html('instrument',name+live+'<b class="price">'+price(s.price)+'</b>'+stat('1h change',change(pct,true))+
+    stat('1h high',hi)+stat('1h low',lo)+stat('Viewers',frame!.channels[ticker].viewers.toLocaleString('en-US')))
+  if(bars.length) {
+    const current = {at:frame!.minute,...s.candle}
+    if(bars.at(-1)!.at===current.at) bars[bars.length-1]=current
+    else if(bars.at(-1)!.at<current.at) bars.push(current)
+    draw()
+  }
+}
+function order() {
+  const v = amount.value.trim()
+  if(sell && percentage) {
+    const held=portfolio?.positions.find(p=>p.ticker===ticker)?.shares??0
+    if(!/^\d+$/.test(v)||Number(v)<1||Number(v)>100) throw Error('Enter 1–100%.')
+    const lots=Math.floor(Math.round(held*lotsPerShare)*Number(v)/100)
+    if(!lots) throw Error('No holdings to sell.')
+    return { ticker,side:'sell',lots }
+  }
+  const tbCents=Math.round(Number(v)*100)
+  if(!/^\d+(\.\d{1,2})?$/.test(v)||!Number.isSafeInteger(tbCents)||tbCents<1) throw Error('Enter a positive TBuck amount.')
+  const position=portfolio?.positions.find(p=>p.ticker===ticker)
+  if (sell && position?.value===tbCents) return {ticker,side:'sell',lots:Math.round(position.shares*lotsPerShare)}
+  return {ticker,side:sell?'sell':'buy',tbCents}
+}
+function quote(delay=0) {
+  const id = ++quoteID
+  clearTimeout(quoteTimer)
+  submit.disabled = true
+  submit.className = sell?'sell':''
+  if(submitting) return
+  if(pending) {
+    submit.textContent='Retry '+pending.order.side+' · '+pending.order.ticker
+    submit.disabled=!active()
+    return
+  }
+  submit.textContent = (sell?'Sell ':'Buy ')+ticker
+  html('estimate',row('Est. price','—')+row(sell?'Est. proceeds':'Est. cost','—'))
+  if(!active() || tab!=='Trade') return
+  quoteTimer = window.setTimeout(async()=>{
+    try {
+      const input = order()
+      const q = await api<Pick<Trade,'unitCents'|'total'|'shares'>>('estimate',{order:input})
+      if(id!==quoteID) return
+      const held = portfolio?.positions.find(p=>p.ticker===ticker)?.shares??0
+      const reason = sell ? q.shares>held?'Insufficient shares':'':q.total>(portfolio?.cash??0)?'Insufficient cash':''
+      html('estimate',row('Est. price',money(q.unitCents))+row(q.shares+(q.shares===1?' share':' shares')+' · '+(sell?'proceeds':'cost'),money(q.total))+
+        (reason?'<small class="down">'+reason+'</small>':''))
+      submit.disabled = !!reason || !active() || submitting
+    } catch (e) {
+      if(id===quoteID) $('#estimate').textContent=e instanceof Error?e.message:'Quote unavailable'
+    }
+  },delay)
+}
+function ranking() {
+  if(!board) return
+  html('leaders',grid(['Rank','Player',rankBy==='netWorth'?'Net worth':'Trading profit','Daily P&L'],board[rankBy].map(p=>[
+    '#'+p.rank,`<span class="name">${avatar(p.id==='Luna'?19:2)}${escape(p.id)}${p.id===player?' (you)':''}</span>`,
+    rankBy==='netWorth'?money(p.equity):change(p.allTime),change(p.daily)
+  ]),'No players have opted in yet.'))
+}
+
+async function refresh() {
+  const id=++generation, snapshot=frame
+  if(!snapshot) return
+  try {
+    const {p,lines,history,series,recent,ranks,pref}=await api<{
+      p:NonNullable<typeof portfolio>,lines?:typeof trends,history?:(Trade & {kind:string,amount:number})[],
+      series?:Candle[],recent?:Activity,ranks?:Board,pref?:{enabled:boolean}
+    }>('view?tab='+tab+'&ticker='+ticker+(trendsAt!==snapshot.minute?'&trends=1':''))
+    if(id!==generation) return
+    $('#error').textContent=''
+    portfolio=p
+    if(lines) { trends=lines; trendsAt=snapshot.minute }
+    if(tab==='Market') market()
+    if(history && tab==='Portfolio') html('history',grid(['Date and time','Action','Stock','Shares','Fill price','Total'],history.reverse().map(h=>[
+      new Date(h.at).toLocaleString('en-GB'),h.kind==='trade'?h.side:'Viewing reward',h.ticker??'—',String(h.shares??'—'),
+      h.unitCents?money(h.unitCents):'—',money(h.total??h.amount)
+    ]),'No transactions yet.'))
+    if(series && recent) {
+      bars=series
+      recentTrades=recent.trades
+      mine=(history??[]).filter(h=>h.ticker===ticker).reverse()
+      flow(recent)
+      trade()
+      quote()
+    }
+    if(ranks && pref) { board=ranks; ranking(); join.checked=pref.enabled; join.disabled=false }
+    account()
+  } catch {
+    if(id===generation) { $('#error').textContent='Unable to refresh account data. Retrying…'; submit.disabled=true; schedule(2200) }
+  }
+}
+function schedule(ms=180) {
+  clearTimeout(refreshTimer)
+  refreshTimer=window.setTimeout(refresh,ms)
+}
+function select(group:string, label:string) {
+  document.querySelectorAll(group+' button').forEach(b=>{
+    const selected=b.textContent===label
+    b.classList.toggle('active',selected)
+    b.setAttribute('aria-pressed',String(selected))
+  })
+}
+function navigate(dest:string, stock?:string) {
+  if(submitting || (pending && dest==='Trade' && stock && stock!==ticker)) return
+  if(stock && stock!==ticker) {
+    recentTrades=[]; mine=[]; markers.setMarkers([]); $('#ohlc').textContent=''; $('#flow').textContent=''
+    ticker=stock; bars=[]; candles.setData([]); lastChart=''; amount.value='10'
+    sell=false; percentage=false; unit.textContent='TBucks'; select('#sides','Buy')
+    $('#recent').textContent=''; $('#feedback').textContent=''; $('#volume').textContent=''
+  }
+  tab=dest
+  document.body.classList.toggle('terminal',tab==='Trade')
+  document.body.classList.remove('expanded')
+  tabs.forEach(t=>$('#'+t).hidden=t!==tab)
+  $('h1').textContent=tab==='Market'?'Market overview':tab
+  select('nav',tab)
+  if(tab==='Trade') { trade(); quote(300) }
+  if(tab==='Market') market()
+  account()
+  clearTimeout(refreshTimer)
+  void refresh()
+  window.scrollTo(0,0)
+}
+$('nav').innerHTML=tabs.map(t=>`<button>${icon(t)}${t}</button>`).join('')
+select('nav','Market')
+html('periods',[1,5,15].map(n=>`<button>${n}m</button>`).join(''))
+select('#periods','1m')
+document.addEventListener('click',e=>{
+  const button=(e.target as Element).closest('button')
+  if(!button) return
+  const label=button.textContent!
+  if(button.dataset.stock) navigate('Trade',button.dataset.stock)
+  if(button.closest('nav')) navigate(label)
+  if(button.closest('#periods')) { minutes=parseInt(label); select('#periods',label); draw() }
+  if(button.closest('#feeds')) { feed=label; select('#feeds',label); activity() }
+  if(button.closest('#ranking')) { rankBy=label==='Net worth'?'netWorth':'tradingProfit'; select('#ranking',label); ranking() }
+  if(button.closest('#sides') && !submitting && !pending) {
+    sell=label==='Sell'; percentage=sell; unit.textContent=sell?'% held':'TBucks'; amount.value=sell?'100':'10'
+    select('#sides',label); $('#feedback').textContent=''; presets(); quote()
+  }
+})
+$('#search').oninput=market
+amount.oninput=()=>{ $('#feedback').textContent='';quote(200) }
+unit.onclick=()=>{
+  if(!sell||pending||submitting) return
+  percentage=!percentage; unit.textContent=percentage?'% held':'TBucks'
+  amount.value=percentage?'100':'10'; quote()
+}
+$('#ticket').onsubmit=async e=>{
+  e.preventDefault()
+  if(!active()||submitting||submit.disabled) return
+  const action=pending??{request:crypto.randomUUID(),order:order()}
+  pending=action
+  submitting=true
+  ++quoteID
+  submit.disabled=amount.disabled=true
+  submit.textContent='Submitting…'
+  try {
+    const fill=await api<Trade>('trade',action)
+    pending=undefined
+    $('#feedback').textContent=(fill.side==='buy'?'Bought ':'Sold ')+fill.shares+' '+fill.ticker+' at '+money(fill.unitCents)+' · '+money(fill.total)
+  } catch(e) {
+    if(e instanceof Rejected && e.message!=='Market unavailable') { pending=undefined; $('#feedback').textContent=e.message }
+    else $('#feedback').textContent='Confirmation lost. Retry this same order to check the fill.'
+  } finally {
+    submitting=false
+    amount.disabled=!!pending
+    schedule(0)
+  }
+}
+join.onchange=async()=>{
+  join.disabled=true
+  try { await api('participation',{enabled:join.checked}); await refresh() }
+  catch { join.checked=!join.checked; $('#error').textContent='Participation change failed.' }
+  finally { join.disabled=false }
+}
+async function connect() {
+  if(closed) return
+  try {
+    const r=await fetch('/demo-session'+location.search,{method:'POST',headers:{'x-preview':'1'}})
+    if(!r.ok) throw Error()
+    const session=await r.json()
+    token=session.token; player=session.player
+    html('me',avatar(player==='Luna'?19:2)+escape(player))
+    if(closed) return
+    const ws=new WebSocket('ws://'+location.host+'/socket',['market',token])
+    socket=ws
+    ws.onmessage=e=>{
+      if(ws!==socket) return
+      const first=!linked
+      frame=JSON.parse(e.data)
+      linked=true; reconnect=500; status()
+      if(first) { trendsAt=0; void refresh() }
+      else {
+        if(tab==='Trade') trade()
+        if(tab==='Market') market()
+        schedule()
+      }
+    }
+    ws.onclose=()=>{ if(ws===socket) retry() }
+  } catch { retry() }
+}
+function retry() {
+  linked=false; status()
+  clearTimeout(retryTimer)
+  if(!closed) retryTimer=window.setTimeout(connect,reconnect)
+  reconnect=Math.min(10000,reconnect*2)
+}
+window.onpagehide=()=>{ closed=true; clearTimeout(retryTimer); socket?.close() }
+window.onpageshow=e=>{ if(e.persisted) {closed=false;connect()} }
+setInterval(status,1000)
+void connect()
+function presets() {
+  const held=portfolio?.positions.find(p=>p.ticker===ticker)?.shares??0
+  const options=(values:string[],side:string)=>values.map(label=>{
+    return '<button type="button" data-size="'+parseInt(label)+'" data-side="'+side+'" '+(side==='Sell'&&!held?'disabled':'')+'>'+label+'</button>'
+  }).join('')
+  unit.disabled=!sell||submitting||!!pending
+  const values=['1','10','100','500'], percentages=['10%','25%','50%','100%']
+  html('qbuy',options([...values,'1000','2000','5000','10000'],'Buy'))
+  html('qsell',options([...values,...percentages],'Sell'))
+  html('sizes',sell?options(percentages,'Sell'):options(values,'Buy'))
+}
+document.addEventListener('click',e=>{
+  const b=(e.target as Element).closest<HTMLButtonElement>('button[data-size]')
+  if(!b||pending||submitting) return
+  sell=b.dataset.side==='Sell'
+  select('#sides',b.dataset.side!)
+  percentage=b.textContent?.endsWith('%')??false
+  unit.textContent=percentage?'% held':'TBucks'
+  amount.value=b.dataset.size!
+  $('#feedback').textContent=''
+  presets()
+  quote()
+})
+const quick=$('#quick'), grip=$('#grip')
+function toggle(id:string,apply:(enabled:boolean)=>void) {
+  $(id).onclick=()=>{
+    const on=$(id).getAttribute('aria-pressed')!=='true'
+    $(id).setAttribute('aria-pressed',String(on))
+    apply(on)
+  }
+}
+function quickVisibility(on:boolean) {
+  quick.hidden=!on
+  quick.style.left=quick.style.top=''
+  $('#toggle').setAttribute('aria-pressed',String(on))
+}
+const narrow=matchMedia('(max-width:960px)')
+quickVisibility(!narrow.matches)
+narrow.onchange=()=>quickVisibility(!narrow.matches)
+toggle('#toggle',quickVisibility)
+$('#grip button').onclick=()=>$('#toggle').click()
+toggle('#markers',on=>{showMarkers=on;draw()})
+toggle('#log',on=>chart.priceScale('right').applyOptions({mode:on?PriceScaleMode.Logarithmic:PriceScaleMode.Normal}))
+toggle('#cursor',on=>chart.applyOptions({crosshair:{vertLine:{visible:on,labelVisible:on},horzLine:{visible:on,labelVisible:on}}}))
+function fit(){chart.timeScale().fitContent();chart.priceScale('right').applyOptions({autoScale:true})}
+$('#fit').onclick=fit
+$('#auto').onclick=()=>chart.priceScale('right').applyOptions({autoScale:true})
+$('#expand').onclick=()=>{document.body.classList.toggle('expanded');requestAnimationFrame(fit)}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('expanded')})
+for(const [key,offset] of [['plus',1.35],['minus',.75]] as const) {
+  $('#'+key).onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(2,Math.min(60,chart.timeScale().options().barSpacing*offset))})
+}
+grip.onpointerdown=e=>{
+  if((e.target as HTMLElement).closest('button')) return
+  const x=e.clientX-quick.offsetLeft, y=e.clientY-quick.offsetTop
+  grip.setPointerCapture(e.pointerId)
+  grip.onpointermove=p=>{
+    quick.style.left=Math.max(0,Math.min($('#canvas').clientWidth-quick.offsetWidth,p.clientX-x))+'px'
+    quick.style.top=Math.max(0,Math.min($('#canvas').clientHeight-quick.offsetHeight,p.clientY-y))+'px'
+  }
+  grip.onlostpointercapture=()=>{grip.onpointermove=null}
+}
+setInterval(()=>{ $('#utc').textContent=new Date().toISOString().slice(11,19)+' UTC' },1000)

@@ -1,6 +1,7 @@
 import { config, initial, price, tick, type Stock } from './market.ts'
 import { economy, type MarketStore } from './ledger.ts'
 import type { Channel } from './twitch.ts'
+import { channels } from './demo.ts'
 
 export const interval = config.tickSeconds * 1000
 const minute = 60000
@@ -16,13 +17,33 @@ function open(s: Stock): Candle {
 // ledger transaction. Always read from SQLite so rollbacks cannot leak prices.
 export class Frames implements MarketStore {
   #sql: SqlStorage
-  constructor(sql: SqlStorage, now: number) {
+  constructor(sql: SqlStorage, now: number, demo = false) {
     this.#sql = sql
     sql.exec('CREATE TABLE IF NOT EXISTS frames(seq INTEGER PRIMARY KEY, at INTEGER, data TEXT)')
     sql.exec('CREATE INDEX IF NOT EXISTS by_time ON frames(at,seq)')
     sql.exec('CREATE TABLE IF NOT EXISTS bars(at INTEGER PRIMARY KEY, data TEXT)')
     if (!sql.exec('SELECT 1 FROM frames LIMIT 1').toArray().length) {
       const stocks = initial()
+      if (demo) {
+        // Warm up only the fictional preview using the same pricing model. No orders.
+        const first = bar(now) - 120 * minute
+        const noise = crypto.getRandomValues(new Uint32Array(120 * stocks.length * (minute / interval)))
+        let k = 0
+        for (let at = first; at < bar(now); at += minute) {
+          const feed = channels(stocks, at)
+          const candles = stocks.map(open)
+          for (let dt = 0; dt < minute; dt += interval) {
+            stocks.forEach((s,i) => {
+              stocks[i] = tick(s, noise[k++] / 2147483648 - 1, dt ? undefined : feed[s.ticker].viewers)
+              const c = candles[i]
+              c.close = price(stocks[i])
+              c.high = Math.max(c.close, c.high)
+              c.low = Math.min(c.close, c.low)
+            })
+          }
+          sql.exec('INSERT INTO bars VALUES(?,?)', at, JSON.stringify(candles))
+        }
+      }
       this.#save({ at: now, lastTick: now, stocks, candles: stocks.map(open) })
     }
   }
@@ -73,6 +94,13 @@ export class Frames implements MarketStore {
 
   mark(s: Stock, now: number) { this.#update(now, s) }
   advance(now: number, samples?: Record<string,Channel>) { this.#update(now, undefined, samples) }
+
+  trends() {
+    const { frame } = this.latest()
+    const rows = this.#sql.exec('SELECT at,data FROM bars WHERE at>=? ORDER BY at', bar(frame.at)-60*minute)
+      .toArray().map(r => JSON.parse(String(r.data)) as Candle[])
+    return Object.fromEntries(frame.stocks.map((s,i) => [s.ticker, rows.map(row => row[i].close)]))
+  }
 
   history(ticker: string) {
     const { frame } = this.latest()
