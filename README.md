@@ -1,3 +1,13 @@
+# Twitch Trader | Invite-only beta
+
+Load the extracted **Twitch-Trader-Beta.zip** using Load unpacked in Chrome or Brave developer mode. Use only one build at a time because the application ID is shared. Refresh Twitch, click the graph and sign in. The hosted build uses HTTPS and WSS and requires no local server. Run `npm run build:beta` to rebuild from source. The following local instructions apply only to the development build.
+
+### Owner operations
+
+Use the Workers Free account, Wrangler login and wrangler.jsonc for the separate beta Worker. After deployment, run `.\Set-Beta.ps1 -ClientId YOUR_ID -Logins 'login1,login2'` in PowerShell to replace the entire invitation list. The masked prompt checks each login with Twitch and writes BETA_AUTH to Cloudflare. It uses the last local ranking snapshot if present, otherwise the seed. Rerun after refreshing ranks. No local credentials or starter accounts are accepted by the hosted build.
+
+For a fresh beta ledger use the Worker dashboard to add or change the **MARKET_ROUND** secret to a new lowercase handle such as beta-002 and deploy. Record the previous value (initially shared) to restore it. Reconnect after changing rounds. This preserves old data and stops its ticks. Keep a separate release namespace. Set TEST_BOTS to 0 to disable simulated orders, or PAUSE to 1 to pause trading in wrangler.jsonc before redeployment. Only the operator can change these settings. Bots use the same ledger while a client is connected. Their activity is marked and volume is separate.
+
 # Streamer Stock Market
 
 An unofficial multiplayer trading game planned for Twitch viewers on Chrome. All balances are fictional. There are no deposits, withdrawals or prizes.

@@ -1,3 +1,4 @@
+import { bots, decision } from './bots.ts'
 import { Frames, MarketSql, interval } from './frames.ts'
 import { Ledger, type Store, type Order } from './ledger.ts'
 import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.ts'
@@ -6,7 +7,7 @@ import { initial } from './market.ts'
 import { channels } from './demo.ts'
 import { extensionId, callback } from './extension/config.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
+export type Env = { ROUND?:string,INVITES?:string[],BOTS?:boolean, MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -15,7 +16,7 @@ const fail = (status: number, error: string) => json({ error }, status)
 export default {
   fetch(req: Request, env: Env) {
     const url = new URL(req.url)
-    if (url.hostname !== '127.0.0.1') return fail(403, 'Local only')
+    if (!env.INVITES && url.hostname !== '127.0.0.1') return fail(403, 'Local only')
     if (url.pathname==='/extension-session' || url.pathname.startsWith('/oauth/extension/')) {
       if (req.method!=='POST' || req.headers.get('origin')!=='chrome-extension://'+extensionId)
         return fail(403,'Extension only')
@@ -54,7 +55,7 @@ export default {
     else if (token) forwarded.headers.set('x-session', token)
     forwarded.headers.delete('Authorization')
     if (protocol) forwarded.headers.set('Sec-WebSocket-Protocol', 'market')
-    return env.MARKET.get(env.MARKET.idFromName('shared')).fetch(forwarded)
+    return env.MARKET.get(env.MARKET.idFromName(env.ROUND??'shared')).fetch(forwarded)
   }
 }
 
@@ -99,8 +100,13 @@ export class Market {
   viewing = new Map<string, { channel: string, seconds: number, at: number }>()
   live = new Map<string, { at: number, live: boolean }>()
   limits = new Map<string, { until: number, count: number }>()
+  // Carry excess hosted usage across minute windows. A brief burst is allowed
+  // while automated orders yield first when the shared budget is under pressure.
+  #excess={requests:0,reads:0,writes:0}
   // Soft limits per resident reporting window. Rejected requests still count at the edge.
   constrained(write=false) {
+    if(this.env.INVITES) return this.requests+this.#excess.requests>120 ||
+      this.sql.reads+this.#excess.reads>=7500 || (write && this.sql.writes+this.#excess.writes>=220)
     return this.env.BETA && (this.requests>48 || this.sql.reads>=2500 || (write && this.sql.writes>=32))
   }
   requests = 0
@@ -114,7 +120,13 @@ export class Market {
     this.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
     if (env.TWITCH) {
       this.provider = new Twitch(env.TWITCH)
-      this.identity = new Identity(ctx, this.provider, env.TWITCH.secret)
+      let key=env.TWITCH.secret
+      if(env.INVITES){
+        this.sql.exec('CREATE TABLE IF NOT EXISTS identity_key(id INTEGER PRIMARY KEY, value TEXT)')
+        this.sql.exec('INSERT OR IGNORE INTO identity_key VALUES(1,?)',crypto.randomUUID())
+        key=String(this.sql.exec('SELECT value FROM identity_key WHERE id=1').one().value)
+      }
+      this.identity = new Identity(ctx, this.provider, key,env.INVITES)
       const listings = env.TWITCH.listings
       if (env.ROSTER) this.audience=new Audience(this.provider,{})
       else if (listings) {
@@ -141,7 +153,7 @@ export class Market {
     const state = this.frames.snapshot(this.env.PAUSED)
     const feed = this.env.DEMO ? this.simulated(state.at) : this.audience?.current
     if (this.audience && !feed && !this.env.PAUSED) state.status = 'stale'
-    return { ...state, channels:feed,ranked:!!this.env.ROSTER,simulation:!!this.env.DEMO }
+    return { ...state, channels:feed,ranked:!!this.env.ROSTER,simulation:!!this.env.DEMO,bots:!!this.env.BOTS }
   }
 
   broadcast() {
@@ -150,6 +162,32 @@ export class Market {
     const data = JSON.stringify(this.snapshot())
     for (const socket of sockets) {
       try { socket.send(data) } catch { socket.close(1011, 'Reconnect') }
+    }
+  }
+
+  #due=new Map<string,number>()
+  runBots(now:number){
+    if(!this.env.BOTS || !this.ctx.getWebSockets().length || this.sql.databaseSize>=900_000_000 ||
+      this.constrained(true)||this.sql.writes+this.#excess.writes>=95) return
+    const state=this.snapshot()
+    if(state.status!=='open'||!state.stocks.length)return
+    const due=(id:string)=>this.#due.get(id)??0
+    for(const bot of [...bots].sort((a,b)=>due(a.id)-due(b.id))){
+      if((this.#due.get(bot.id)??0)>now) continue
+      this.#due.set(bot.id,now+Math.round(bot.delay*(0.65+Math.random()*.9))*1000)
+      if(!this.sql.exec('SELECT 1 FROM accounts WHERE id=?',bot.id).toArray().length){
+        this.ledger.create(bot.id)
+        this.sql.exec('INSERT OR IGNORE INTO participants VALUES(?)',bot.id)
+      }
+      const order=decision(bot,this.ledger.portfolio(bot.id),state.stocks)
+      if(order){
+        try{
+          this.ledger.trade(bot.id,'tick-'+Math.floor(now/interval),order)
+        }catch(error){
+          if(!(error instanceof Error && /^(Insufficient|Below currency|Trade rate|Request conflict)/.test(error.message))) throw error
+        }
+      }
+      break
     }
   }
 
@@ -172,12 +210,19 @@ export class Market {
       const comparison=this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples,extra))
       if(comparison) console.log('Helix price check',comparison)
     }
+    this.runBots(Date.now())
     this.broadcast()
     await this.identity?.sweep()
     if (now - this.reportedAt >= 60000) {
       console.log('Market usage', { elapsedMs: now - this.reportedAt, requests: this.requests,
         marketRowsRead:this.sql.reads, marketRowsWritten:this.sql.writes,
         sockets: this.ctx.getWebSockets().length, bytes: this.sql.databaseSize })
+      if(this.env.INVITES){
+        const excess=this.#excess
+        excess.requests=Math.max(0,excess.requests+Math.min(120,this.requests)-48)
+        excess.reads=Math.max(0,excess.reads+this.sql.reads-2500)
+        excess.writes=Math.max(0,excess.writes+this.sql.writes-46)
+      }
       this.sql.reads=this.sql.writes=0
       this.requests = 0
       this.reportedAt = now
@@ -226,6 +271,7 @@ export class Market {
   }
 
   publicName(id:string){
+    if(id.startsWith('bot-')) return id.slice(4)+' [BOT]'
     if(!id.startsWith('tw-')) return id
     if(this.env.TWITCH?.publicNames) return this.identity?.name(id)
   }
@@ -314,12 +360,12 @@ export class Market {
             if(tab!=='Trade') return fail(400,'Unknown view')
             const ticker = url.searchParams.get('ticker') ?? ''
             const series=this.frames.history(ticker)
-            const trades = sql.exec(`SELECT at,json_extract(receipt,'$.side') side, json_extract(receipt,'$.total') total,
+            const trades = sql.exec(`SELECT at,CASE WHEN id LIKE 'bot-%' THEN substr(id,5) END bot,json_extract(receipt,'$.side') side, json_extract(receipt,'$.total') total,
               json_extract(receipt,'$.shares') shares,json_extract(receipt,'$.unitCents') unitCents
               FROM events WHERE kind='trade' AND json_extract(receipt,'$.ticker')=? ORDER BY seq DESC LIMIT 40`,ticker).toArray()
             const totals = sql.exec(`SELECT json_extract(receipt,'$.side') side,
               sum(json_extract(receipt,'$.total')) amount, sum(json_extract(receipt,'$.shares')) shares
-              FROM events WHERE kind='trade' AND at>? AND json_extract(receipt,'$.ticker')=? GROUP BY side`,
+              FROM events WHERE kind='trade' AND id NOT LIKE 'bot-%' AND at>? AND json_extract(receipt,'$.ticker')=? GROUP BY side`,
               now-300000,ticker).toArray()
             const section=url.searchParams.get('stockBoard')
             const board=section==='traders'||section==='holders'?this.stockBoard(ticker,id,section==='holders'):undefined

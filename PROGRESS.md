@@ -1,3 +1,7 @@
+# Phase 7 — invite-only hosted beta
+
+Created private GitHub repository and deployed twitch-trader-beta on the confirmed Workers Free account. Only verified Twitch IDs in the Worker secret are admitted. A dedicated SQLite namespace and stable lookup key separate the beta from local accounts. Three labelled bot accounts use the shared ledger with individual schedules, strategies and balances. The operator can switch named ledgers for a clean start or rollback. Anonymous requests and forged OAuth finishes were denied on the hosted Worker. The packaged Chrome client reached its hosted sign-in dialog. Browser and server fixtures covered invited and denied accounts, bot trades, isolation and round rollback. Owner sign-in and sustained cloud capacity still need verification. Public release, live rewards, data retention and coordinated ranking safeguards remain pending.
+
 # Phase 7 — live Helix pagination fixed
 
 Twitch accepted the app credentials and returned 21 profiles. Get Streams returned one live row and a pagination cursor. The previous implementation rejected every cursor, causing the launcher to misreport a connectivity failure. The client now follows bounded pages, retains channel filters, restarts pagination on token renewal and rejects incomplete, oversized and looping results. Provider failures identify the lookup stage. Type checks and 45 regression tests passed, including short pages, an empty final page, a failed continuation and cursor loops.

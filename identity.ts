@@ -10,6 +10,7 @@ const reply = (data: unknown, status = 200) => Response.json(data, { status,
 // OAuth grants stay in memory. A cold start always requires fresh validation
 // through login. Only a keyed lookup and independent game account key survive.
 export class Identity {
+  #invites?:string[]
   #ctx: DurableObjectState
   #api: Twitch
   #key: Promise<CryptoKey>
@@ -17,7 +18,8 @@ export class Identity {
     player: string, subject: string, login: string, display: string,
     token: string, expires: number, checked: number
   }>()
-  constructor(ctx: DurableObjectState, api: Twitch, key: string) {
+  constructor(ctx: DurableObjectState, api: Twitch, key: string, invites?:string[]) {
+    this.#invites=invites
     this.#ctx = ctx
     this.#api = api
     this.#key = crypto.subtle.importKey('raw', encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
@@ -73,6 +75,8 @@ export class Identity {
     if (!challenge.length || !code || params.has('error')) return reply({error:'Invalid login'}, 403)
     try {
       const { profile, token, expires } = await this.#api.exchange(code)
+      if(this.#invites && !this.#invites.includes(profile.id))
+        return reply({error:'Invite required'},403)
       const subject = await this.#subject(profile.id)
       const session = crypto.randomUUID()
       const hash = await digest(session)

@@ -1,10 +1,17 @@
 import { buildSync } from 'esbuild'
 // Virtual time and provider controls exist only in this test entry point.
 // Every outbound fetch is intercepted before the Worker starts.
-export const script = buildSync({ bundle:true, write:false, format:'esm', target:'es2024',
+export function providerScript(beta=false){return buildSync({ bundle:true, write:false, format:'esm', target:'es2024',
   stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
+    ${beta?`
+    import cloud, { BetaMarket as Live } from './cloud.ts'
+    const settings=env=>({MARKET:env.MARKET,PAUSE:'0',TEST_BOTS:'1',MARKET_ROUND:env.USERS.round,BETA_AUTH:env.USERS.fixture})
+    class Base extends Live {constructor(ctx,env){super(ctx,settings(env))}}
+    export default {fetch(req,env){return cloud.fetch(new Request(req.url.replace('http:','https:'),req),settings(env))}}
+    `:`
     import worker, { Market as Base } from './worker.ts'
     export default worker
+    `}
     let now = globalThis.fixtureStart, mode = ''
     Date.now = () => now
     globalThis.fetch = async (input, init) => {
@@ -13,13 +20,13 @@ export const script = buildSync({ bundle:true, write:false, format:'esm', target
       if (url.origin === 'https://id.twitch.tv') {
         if (url.pathname === '/oauth2/token') {
           if(globalThis.overlap) await new Promise(resolve=>setTimeout(resolve,75))
-          if (init.body.get('client_secret') !== 'fixture-secret') return new Response(null,{status:400})
+          if (init.body.get('client_secret') !== (globalThis.betaTest?'s'.repeat(30):'fixture-secret')) return new Response(null,{status:400})
           return data({access_token:'provider-token',expires_in:3600})
         }
         if (url.pathname === '/oauth2/revoke') return data({})
         if (url.pathname === '/oauth2/validate') {
           if (mode === 'revoked') return new Response(null,{status:401})
-          return data({user_id:'777',login:'tester',client_id:mode==='wrong'?'other':'test-client',
+          return data({user_id:'777',login:'tester',client_id:mode==='wrong'?'other':globalThis.betaTest?'c'.repeat(30):'test-client',
             scopes:mode==='extra'?['user:read:email']:[],expires_in:3600})
         }
       }
@@ -54,4 +61,5 @@ export const script = buildSync({ bundle:true, write:false, format:'esm', target
       }
     }
   ` }
-}).outputFiles[0].text
+}).outputFiles[0].text}
+export const script=providerScript()

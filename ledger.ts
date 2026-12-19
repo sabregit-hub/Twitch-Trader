@@ -11,7 +11,7 @@ export interface Store {
 }
 export interface MarketStore {
   stock(ticker: string, before: number): Stock
-  mark(s: Stock, at: number): void
+  mark(s: Stock, at: number, bot?:boolean): void
 }
 import { initial, flowLots, lotsPerShare, tick, type Stock } from './market.ts'
 
@@ -146,8 +146,8 @@ export class Ledger {
     })
   }
 
-  #mark(s: Stock, at: number) {
-    if (this.#market) return this.#market.mark(s, at)
+  #mark(s: Stock, at: number, bot=false) {
+    if (this.#market) return this.#market.mark(s, at,bot)
     this.#db.prepare('INSERT INTO marks(ticker,at,data) VALUES(?,?,?)')
       .run(s.ticker, at, JSON.stringify(s))
   }
@@ -265,7 +265,7 @@ export class Ledger {
         if (!p.shares) delete a.positions[ticker]
         a.cash = safe(a.cash + q.total)
       }
-      this.#mark(q.next, now)
+      this.#mark(q.next, now,id.startsWith('bot-'))
       return { request, at: now, ticker, side, shares: q.shares, total: q.total,
         unitCents: q.unitCents, realised, cash: a.cash }
     })

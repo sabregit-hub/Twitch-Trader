@@ -5,7 +5,7 @@ import { channels } from './demo.ts'
 
 export const interval = config.tickSeconds * 1000
 const minute = 60000
-type Candle = { open: number, high: number, low: number, close: number, volume: number }
+type Candle = { open: number, high: number, low: number, close: number, volume: number,botVolume?:number }
 type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[], listed?:string[] }
 function packed(stocks:Stock[],candles:Candle[]) {
   return JSON.stringify(Object.fromEntries(stocks.map((s,i)=>[s.ticker,candles[i]])))
@@ -86,7 +86,7 @@ export class Frames implements MarketStore {
     this.#sql.exec('INSERT INTO frames(at,data) VALUES(?,?)', f.at, JSON.stringify(f))
   }
 
-  #update(now: number, trade?: Stock, samples?: Record<string,Channel>, probe?:string) {
+  #update(now: number, trade?: Stock, samples?: Record<string,Channel>, probe?:string, bot=false) {
     const { frame: f } = this.latest()
     if (now < f.at) throw Error('Clock moved backwards')
     if (bar(now) !== bar(f.at)) {
@@ -126,7 +126,9 @@ export class Frames implements MarketStore {
       c.close = price(next)
       c.high = Math.max(c.high, c.close)
       c.low = Math.min(c.low, c.close)
-      c.volume += Math.abs(next.netShares - s.netShares)
+      const size=Math.abs(next.netShares-s.netShares)
+      if(bot) c.botVolume=(c.botVolume??0)+size
+      else c.volume+=size
       return next
     })
     f.at = now
@@ -135,7 +137,7 @@ export class Frames implements MarketStore {
     return comparison
   }
 
-  mark(s: Stock, now: number) { this.#update(now, s) }
+  mark(s: Stock, now: number,bot=false) { this.#update(now,s,undefined,undefined,bot) }
   advance(now: number, samples?: Record<string,Channel>,probe?:string) { return this.#update(now, undefined, samples,probe) }
 
   // Only closed candles are immutable. Always read the live frame from SQLite.

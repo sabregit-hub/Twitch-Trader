@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { script } from './twitch.fixture.ts'
+import { script, providerScript } from './twitch.fixture.ts'
 import { start, checkFeed } from './local.ts'
 import { callback,extensionId } from './extension/config.ts'
 import { rankings,fallback } from './roster.ts'
@@ -332,4 +332,89 @@ test('filtered live streams follow short pages including an empty last page, rej
   assert.deepEqual(seen,['','next+/=','last'])
   loop=true
   await assert.rejects(api.streams(ids),/Invalid Twitch response/)
+})
+
+test('hosted beta fails closed, checks Twitch ID, and runs simulated accounts through the real ledger',async t=>{
+  const script='globalThis.fixtureStart=1900000000000;globalThis.betaTest=true;\n'+providerScript(true)
+  for(const ids of [[],['888'],['777']]){
+    const dir=mkdtempSync(join(tmpdir(),'beta-auth-'))
+    const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
+    const fixture=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),roster,ids})
+    const server=start({fixture},dir,false,0,script)
+    let socket:WebSocket|undefined
+    try{
+      const base=await server.ready
+      let token=''
+      const req=(path:string,body?:string,extra={})=>fetch(new URL(path,base),{
+        headers:{origin:'chrome-extension://'+extensionId,'x-player':'bot-Kit',
+          ...(token?{authorization:'Bearer '+token}:{}),...extra},...(body===undefined?{}:{method:'POST',body})})
+      assert.equal((await req('/market')).status,ids.length?401:503)
+      if(!ids.length)continue
+      assert.equal((await req('/oauth/start')).status,403)
+      const startFlow=await req('/oauth/extension/start','')
+      const {state,binding}=await startFlow.json()
+      const finish=await req('/oauth/extension/finish',new URLSearchParams({state,binding,code:'test'}).toString())
+      if(ids[0]!=='777'){
+        assert.equal(finish.status,403)
+        assert.deepEqual(await finish.json(),{error:'Invite required'})
+        continue
+      }
+      token=(await finish.json()).session
+      assert.ok(token)
+      const market=async()=> (await req('/market',undefined,{'test-tick':'1','test-ms':'10000'})).json()
+      const empty=await market()
+      assert.equal(empty.bots,true)
+      assert.equal(empty.stocks.length,20)
+      assert.deepEqual((await (await req('/leaderboard')).json()).netWorth,[])
+      socket=new WebSocket(base.origin.replace('http:','ws:')+'/socket',['market',token])
+      await new Promise<void>((res,rej)=>{socket!.onmessage=()=>res();socket!.onerror=()=>rej(Error('socket'))})
+      await market()
+      await market()
+      const tick=await market()
+      const bots=(await (await req('/leaderboard')).json()).netWorth
+      assert.equal(bots.length,3)
+      assert.ok(bots.every((p:{id:string})=>p.id.endsWith('[BOT]')))
+      const bar=tick.stocks.find((s:{candle:{botVolume:number}})=>s.candle.botVolume)
+      assert.ok(bar)
+      assert.equal(bar.candle.volume,0)
+      const view=await (await req('/view?tab=Trade&stockBoard=holders&ticker='+bar.ticker)).json()
+      assert.ok(view.board.length && view.recent.trades[0].bot)
+      assert.equal(view.p.cash,1000000)
+      assert.deepEqual(view.recent.totals,[])
+      assert.equal((await req('/trade',JSON.stringify({request:'human',order:{side:'buy',ticker:bar.ticker,tbCents:1000}}))).status,200)
+    }finally{
+      socket?.close()
+      await server.dispose()
+      rmSync(dir,{recursive:true,force:true,maxRetries:4})
+    }
+  }
+})
+
+test('operator round switch isolates balances, invalidates sessions, and preserves rollback',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'market-rounds-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:4}))
+  const fixture=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),ids:['777'],
+    roster:Array.from({length:20},(_,i)=>'u'+(123+i))})
+  const script='globalThis.fixtureStart=1900000000000;globalThis.betaTest=true;\n'+providerScript(true)
+  let previous=''
+  for(const round of ['shared','fresh','shared']){
+    const server=start({fixture,round},dir,false,0,script)
+    try{
+      const base=await server.ready
+      const req=(path:string,body?:object)=>fetch(new URL(path,base),{
+        headers:{origin:'chrome-extension://'+extensionId,authorization:'Bearer '+previous,'test-tick':'1'},
+        ...(body?{method:'POST',body:JSON.stringify(body)}:{})})
+      assert.equal((await req('/portfolio')).status,401)
+      const {state,binding}=await (await req('/oauth/extension/start',{})).json()
+      const result=await fetch(new URL('/oauth/extension/finish',base),{method:'POST',
+        headers:{origin:'chrome-extension://'+extensionId},body:new URLSearchParams({state,binding,code:'test'})})
+      const first=!previous
+      previous=(await result.json()).session
+      assert.ok(previous)
+      if(first) assert.equal((await req('/trade',{request:'first',order:{side:'buy',ticker:'T123',tbCents:1000}})).status,200)
+      const portfolio=await (await req('/portfolio?round=fresh')).json()
+      assert.equal(portfolio.cash,round==='shared'?999000:1000000)
+      assert.equal(portfolio.positions.length,round==='shared'?1:0)
+    }finally{await server.dispose()}
+  }
 })

@@ -2,3 +2,9 @@ node_modules/
 .local/
 chrome-extension/
 Twitch-Trader.zip
+.wrangler/
+.dev.vars*
+.env*
+*.secrets.json
+beta-extension/
+Twitch-Trader-Beta.zip

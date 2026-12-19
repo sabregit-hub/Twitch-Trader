@@ -20,7 +20,9 @@ export async function authorizeFrame(onChannel:(slug:string)=>void) {
 
 async function post(path:string,body?:URLSearchParams) {
   const res=await fetch(backend+path,{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(10000)})
-  if(!res.ok) throw Error('Local backend unavailable')
+  if(res.status===403 && path.endsWith('/finish') && (await res.json()).error==='Invite required')
+    throw Error('Invite required')
+  if(!res.ok) throw Error('Backend unavailable')
   return res.json()
 }
 
@@ -71,8 +73,8 @@ export async function extensionSession():Promise<Session> {
         await chrome.storage.local.set({watch:login.watch})
         dialog.close(); dialog.remove()
         resolve(login)
-      } catch {
-        dialog.querySelector('[role=alert]')!.textContent='Connection failed or cancelled. Try again.'
+      } catch (error) {
+        dialog.querySelector('[role=alert]')!.textContent=error instanceof Error && error.message==='Invite required'?'Invite-only beta. This Twitch account is not on the guest list.':'Connection failed or cancelled. Try again.'
         button.disabled=false
       }
     }

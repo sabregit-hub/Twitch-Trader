@@ -4,11 +4,11 @@ import { lotsPerShare } from '../market.ts'
 import { embedded, origin, authorizeFrame, extensionSession, rememberChannels } from '../extension/session.ts'
 import { icon, avatar, spark } from './art.ts'
 
-type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number }
+type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number,botVolume?:number }
 type Stock = { ticker:string, price:number, candle:Omit<Candle,'at'>,exitOnly?:boolean }
-type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],ranked:boolean,simulation:boolean,
+type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],ranked:boolean,simulation:boolean,bots?:boolean,
   channels:Record<string,{display:string,live:boolean,viewers:number,login:string,id:string}> }
-type Trade = ReturnType<Ledger['trade']>
+type Trade = ReturnType<Ledger['trade']> & {bot?:string}
 type Activity = { trades:Trade[], totals:{side:string,amount:number,shares:number}[] }
 type Ranking = { id:string, rank:number, equity:number, allTime:number, daily:number }
 type Board = { netWorth:Ranking[], tradingProfit:Ranking[] }
@@ -133,7 +133,7 @@ const stat = (label:string,value:string) => '<div><small>'+label+'</small><b>'+v
 function flow(data:Activity) {
   const buy=data.totals.find(x=>x.side==='buy'), sale=data.totals.find(x=>x.side==='sell')
   const b=buy?.amount??0, s=sale?.amount??0
-  html('flow',stat('5m vol',money(b+s))+stat('Buys','<span class="up">'+money(b)+'</span>')+
+  html('flow',stat(frame?.bots?'5m players':'5m vol',money(b+s))+stat('Buys','<span class="up">'+money(b)+'</span>')+
     stat('Sells','<span class="down">'+money(s)+'</span>')+stat('Net vol',change(b-s))+
     '<div class="ratio" style="--split:'+(b+s?100*b/(b+s):50)+'%"></div>')
 }
@@ -161,7 +161,7 @@ function activity() {
     return
   }
   const trades=feed==='Trades'?recentTrades:mine
-  html('recent',grid(['Time','Stock','Side','Fill price','Shares','Total'],trades.map(r=>[time(r.at),ticker,
+  html('recent',grid(['Time','Stock','Side','Fill price','Shares','Total'],trades.map(r=>[time(r.at),ticker+(r.bot?' · '+escape(r.bot)+' [BOT]':''),
     `<b class="${r.side==='buy'?'up':'down'}">${r.side}</b>`,money(r.unitCents),String(r.shares),money(r.total)]),
     'No '+(feed==='Trades'?'player trades':'fills')+' for '+ticker+' yet.'))
 }
@@ -184,6 +184,7 @@ function draw() {
   if(showMarkers) {
     const byTime=new Map(data.map(c=>[c.time,c]))
     for(const r of recentTrades){
+      if(r.bot)continue
       const bar=byTime.get(Math.floor(r.at/(minutes*60000))*minutes*60)
       if(bar) bar[r.side==='buy'?'buy':'sell']=true
     }
@@ -191,6 +192,11 @@ function draw() {
   chart.update(data,lastChart!==key)
   lastChart=key
   const volume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+b.volume,0)
+  if(frame?.bots){
+    const botVolume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+(b.botVolume??0),0)
+    $('#volume').textContent='1h · Players '+Number(volume.toFixed(4))+' · Bots '+Number(botVolume.toFixed(4))
+    return
+  }
   $('#volume').textContent = '1h volume · '+Number(volume.toFixed(6))+(volume===1?' share':' shares')
 }
 function trade() {
@@ -417,7 +423,8 @@ async function connect() {
       frame=JSON.parse(e.data) as Snapshot
       frame.channels??={}
       $('.status span+span').textContent=frame.simulation?'Simulation':frame.status==='open'?'Twitch data':'Waiting for Twitch'
-      $('#sim').hidden=!(frame.ranked && frame.simulation)
+      $('#sim').hidden=!(frame.bots || frame.ranked && frame.simulation)
+      $('#sim').textContent=frame.bots?'BETA · BOTS':'SIM'
       if(frame.stocks.length && !frame.stocks.some(s=>s.ticker===ticker) && !submitting && !pending) {
         ticker=frame.stocks[0].ticker
         if(tab==='Trade') navigate('Market')
@@ -437,7 +444,7 @@ async function connect() {
 }
 function retry() {
   linked=false; status()
-  if(embedded) $('#error').textContent='Market disconnected. Check the local server on port 8787. Retrying…'
+  if(embedded) $('#error').textContent='Market disconnected. Retrying…'
   clearTimeout(retryTimer)
   if(!closed) retryTimer=window.setTimeout(connect,reconnect)
   reconnect=Math.min(10000,reconnect*2)
