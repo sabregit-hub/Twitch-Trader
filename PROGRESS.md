@@ -1,3 +1,7 @@
+# Store listing preparation
+
+Google saved publisher Twitch Trader and the four purpose/permission descriptions. Prepared Privacy.html and Support.html with the registered contact address. Verified both at 320 and 1280 px and rebuilt Listing-kit.zip. No public hosting or review submission. Verify contact email and final disclosures in Google. Obtain approval to publish both pages, then enter their URLs. Resolve retention and deletion operations, reviewer access, Twitch clearance and publisher certifications before submission.
+
 # Private beta — store OAuth and admission
 
 Google saved draft 0.7.2 (nkiophgiipichpccejbjepknlfnebaej), description, Games category, English, icon, three screenshots and promo. Twitch shows both exact redirects. Worker b8cf12b2 deployed invite-only. Checked both OAuth start URLs live, denied unknown origin and anonymous access. Strict checks and 51 tests passed including simulated exchange, origin mismatch, concurrent final seat and restart. OPEN_BETA is disabled. The limit of 100 linked humans per round is independent of two simultaneous beta sockets.

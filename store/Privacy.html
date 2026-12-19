@@ -1,18 +1,36 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Twitch Trader | Private beta privacy notice</title>
-<style>body{max-width:680px;margin:5vh auto;padding:24px;font:17px/1.6 system-ui;color:#222236}h1,h2{line-height:1.2}h2{font-size:21px;margin-top:2em}strong{color:#6139ad}</style>
-<main><strong>DRAFT · Owner review required before publication</strong>
-<h1>Twitch Trader private beta privacy notice</h1>
-<p>Effective [DATE] · Operated by [PUBLISHER] · Support and privacy requests [EMAIL]</p>
-<p>This unofficial game uses fictional currency. It is independent of Twitch and the creators listed in the game.</p>
-<h2>What happens on Twitch</h2>
-<p>On Twitch pages the extension locates the navigation and video controls to add game buttons. It reads the current channel path to select a stock. The browser stores window preferences locally and keeps temporary game credentials, channel mappings and panel verification data in extension session storage. The hosted beta has viewing rewards disabled and does not send playback reports.</p>
-<h2>Sign-in and game data</h2>
-<p>Twitch handles your password. Our Cloudflare backend exchanges an authorisation code for a Twitch token, checks your Twitch user ID against the invite list and links a pseudonymous identifier to your portfolio. It uses your login, display name and photo during your session. We process balances, orders, positions, profit calculations, activity times, participation settings and any callouts you post to run the game, prevent duplicate orders and enforce limits.</p>
-<h2>What others can see</h2>
-<p>Participants can see market activity, including order times, sides, quantities and prices. Optional public participation can show your Twitch name, buyer photo, holdings and results. Posting a callout shares the message, time and holding value and can identify you by name. Never include private information. Other participants may infer identities in a small test group.</p>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Privacy policy | Twitch Trader</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101116;color:#e5e6ee;font:17px/1.65 system-ui,sans-serif}
+main{max-width:750px;margin:auto;padding:36px clamp(20px,5vw,44px) 70px}header,footer{border-bottom:1px solid #353647;padding-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header b{font-size:19px;color:white}svg{vertical-align:middle;margin-right:9px}header span,footer{font-size:14px;color:#b9bbce}
+h1,h2{color:white;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(34px,6vw,46px);margin:36px 0 12px}h2{font-size:22px;margin:34px 0 8px}
+p{margin:0 0 14px}a{color:#6be6cb;overflow-wrap:anywhere}li{margin:8px 0}ul,ol{padding-left:22px}footer{margin-top:42px;border:0;border-top:1px solid #353647;padding-top:18px}
+</style></head>
+<body><main><header><b><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#9364ff"/><path d="M7 24l8-9 5 5 9-10m-7 0h7v7" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Twitch Trader</b><span>Private beta</span></header>
+<h1>Privacy policy</h1>
+<p>Last updated 19 December 2026</p>
+<p>Twitch Trader operates this virtual trading game. For privacy questions, account requests or support, contact <a href="mailto:sabregit@gmail.com">sabregit@gmail.com</a>.</p>
+<h2>When you visit Twitch</h2>
+<p>The extension looks for navigation and player controls on Twitch pages to add the market buttons. It reads the channel path locally to select a listed streamer. When you open a chart, the server receives the selected stock identifier to return its prices and trades. This can reveal which streamer you are looking at. We do not collect a general browsing history or read Twitch chat.</p>
+<p>Viewing rewards are disabled in this beta. The game does not send playback reports in this configuration. It saves panel geometry and the playback preference locally. Browser session storage holds temporary game credentials, your login name, channel mappings and values that verify the game panel belongs to your tab.</p>
+<h2>When you connect your account</h2>
+<p>Twitch handles your password. Our server exchanges an authorisation code for a Twitch access token, verifies your Twitch ID and checks eligibility. We process your login, display name and profile image URL. We link a keyed identifier derived from your Twitch ID to a random game account identifier so you can recover your portfolio. The invitation list contains Twitch IDs.</p>
+<h2>Playing and sharing</h2>
+<p>We process stock selections, order requests, balances, holdings, transaction amounts and times, trading results, leaderboard preferences and callouts to run the game, calculate rankings, prevent duplicate transactions and enforce limits. TBucks have no cash value. The game does not require payment details.</p>
+<ul><li>Other participants can see trade times, stocks, sides, quantities, prices and totals. Even without a name, a trade may be recognisable in a small group.</li>
+<li>Public participation is optional. You can change it in Leaderboard. When enabled, your Twitch name, buyer photo, holdings and results may appear to other players.</li>
+<li>Posting a callout shares your message, posting time, holding value and, when available, your Twitch name even if you have opted out of rankings. Do not post private information.</li></ul>
 <h2>Service providers</h2>
-<p>Cloudflare processes game traffic and stores game records. Twitch provides sign-in, streamer profiles and audience data. Loading images from Twitch’s CDN sends network information such as your IP address to that provider. We use streamer information for market listings, prices and charts. Google manages store distribution and tester eligibility. We do not sell user data or use it for advertising, credit decisions or unrelated profiling.</p>
-<h2>Retention and choices</h2>
-<p>Game authentication sessions last up to 50 minutes on the server. Callouts are displayed for up to 24 hours and may be replaced sooner. Account links, invitations, ledger records and archived rounds can persist beyond sign-out or uninstall. [INSERT APPROVED RETENTION AND DELETION SCHEDULE, INCLUDING ARCHIVES AND LOGS.]</p>
-<p>You can turn off leaderboard participation, uninstall the extension and revoke Twitch access in Twitch Connections. These steps do not erase the game ledger. To request access, correction or deletion, email [EMAIL] with your Twitch username. We may need to verify account ownership. Never send passwords or tokens.</p></main></html>
+<p>Cloudflare hosts the game and stores its records. Twitch supplies login verification, public profiles, live status and audience counts for prices and charts. Loading profile images connects your browser to Twitch’s image service. These network connections expose your IP address and request metadata to the services involved. Google handles Chrome Web Store distribution and processes support mail sent to our Gmail address. If you contact us, we receive your email address, message and attachments to answer your request.</p>
+<p>We do not sell user data or use it for advertising, credit decisions or unrelated profiling. See the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store Limited Use requirements</a>.</p>
+<h2>How long information remains</h2>
+<ul><li>Login challenges expire after five minutes. Server login sessions last up to 50 minutes. The server holds Twitch user tokens and session profiles in memory. Browser session data clears when the browser session ends. Local preferences remain until cleared or the extension is removed.</li>
+<li>Only the latest callout per person and stock is displayed, for up to 24 hours. The active market clears expired callouts during scheduled cleanup. Paused and archived rounds may retain records longer.</li>
+<li>Active market snapshots and minute bars generally cover about 24 hours. Derived baselines, price highs and ledger records can remain longer. Account links, invitations, participation settings, portfolios, transactions and archived rounds have no automatic expiry. They can remain indefinitely until manually removed. A market reset can archive a round.</li>
+<li>Support correspondence stays in our mailbox until manually deleted. Providers manage their own service logs under their respective policies.</li></ul>
+<h2>Your choices and requests</h2>
+<p>You can remove the extension, disable leaderboard participation or revoke access in <a href="https://www.twitch.tv/settings/connections">Twitch Connections</a>. These actions do not erase historical transactions. Revocation detected by an active session removes the account link, participation entry and callouts in that round.</p>
+<p>To request access, correction, deletion or removal from the invite list, email <a href="mailto:sabregit@gmail.com">sabregit@gmail.com</a> with your Twitch login and the request. We may ask you to verify ownership. Requests are handled manually. Never send passwords, authorisation codes or tokens. Contact your local data protection authority if you have an unresolved privacy concern.</p>
+<footer>Independent of Twitch and featured creators. <a href="mailto:sabregit@gmail.com">sabregit@gmail.com</a></footer></main></body></html>
