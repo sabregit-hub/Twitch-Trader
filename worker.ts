@@ -1,4 +1,4 @@
-import { Frames, interval } from './frames.ts'
+import { Frames, MarketSql, interval } from './frames.ts'
 import { Ledger, type Store, type Order } from './ledger.ts'
 import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.ts'
 import { Identity } from './identity.ts'
@@ -6,7 +6,7 @@ import { initial } from './market.ts'
 import { channels } from './demo.ts'
 import { extensionId, callback } from './extension/config.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig, ROSTER?:string[],
+type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[],
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -58,8 +58,7 @@ export default {
   }
 }
 
-function adapter(storage: DurableObjectStorage): Store {
-  const sql = storage.sql
+function adapter(storage: DurableObjectStorage, sql:MarketSql): Store {
   return {
     exec(statement) { sql.exec(statement) },
     prepare(statement) {
@@ -91,6 +90,7 @@ function orderOf(input: unknown): Order {
 export class Market {
   ctx: DurableObjectState
   env: Env
+  sql: MarketSql
   frames: Frames
   ledger: Ledger
   identity?: Identity
@@ -99,14 +99,19 @@ export class Market {
   viewing = new Map<string, { channel: string, seconds: number, at: number }>()
   live = new Map<string, { at: number, live: boolean }>()
   limits = new Map<string, { until: number, count: number }>()
+  // Soft limits per resident reporting window. Rejected requests still count at the edge.
+  constrained(write=false) {
+    return this.env.BETA && (this.requests>48 || this.sql.reads>=2500 || (write && this.sql.writes>=32))
+  }
   requests = 0
   reportedAt = Date.now()
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx
     this.env = env
-    this.frames = ctx.storage.transactionSync(() => new Frames(ctx.storage.sql, Date.now(), !!env.DEMO,env.ROSTER))
-    this.ledger = new Ledger(adapter(ctx.storage), Date.now, undefined, this.frames)
-    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
+    this.sql=new MarketSql(ctx.storage.sql)
+    this.frames = ctx.storage.transactionSync(() => new Frames(this.sql, Date.now(), !!env.DEMO,env.ROSTER))
+    this.ledger = new Ledger(adapter(ctx.storage,this.sql), Date.now, undefined, this.frames)
+    this.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
     if (env.TWITCH) {
       this.provider = new Twitch(env.TWITCH)
       this.identity = new Identity(ctx, this.provider, env.TWITCH.secret)
@@ -119,6 +124,7 @@ export class Market {
         this.audience = new Audience(this.provider, listings)
       }
     }
+    this.sql.reads=this.sql.writes=0 // exclude schema setup and demo seed
     ctx.blockConcurrencyWhile(async () => {
       if (!env.PAUSED && await ctx.storage.getAlarm() === null)
         await ctx.storage.setAlarm(Date.now() + interval)
@@ -159,7 +165,9 @@ export class Market {
     await this.identity?.sweep()
     if (now - this.reportedAt >= 60000) {
       console.log('Market usage', { elapsedMs: now - this.reportedAt, requests: this.requests,
-        sockets: this.ctx.getWebSockets().length, bytes: this.ctx.storage.sql.databaseSize })
+        marketRowsRead:this.sql.reads, marketRowsWritten:this.sql.writes,
+        sockets: this.ctx.getWebSockets().length, bytes: this.sql.databaseSize })
+      this.sql.reads=this.sql.writes=0
       this.requests = 0
       this.reportedAt = now
     }
@@ -197,6 +205,7 @@ export class Market {
     const delta = input && last?.channel === input.channel ? (input.seconds - last.seconds) * 1000 : 0
     const elapsed = last ? now - last.at : 0
     const advancing = elapsed > 0 && delta >= elapsed * 0.8 && delta <= elapsed + 5000
+    if(this.constrained(true)) return fail(429,'Beta capacity reached. Try again in a minute.')
     const receipt = this.ledger.heartbeat(id, body.request, playing && !!input, advancing)
     if (receipt.at === now) {
       if (playing && input) this.viewing.set(id, { ...input, at: now })
@@ -206,7 +215,7 @@ export class Market {
   }
 
   rankings() {
-    const entries = this.ctx.storage.sql.exec('SELECT id FROM participants ORDER BY id').toArray()
+    const entries = this.sql.exec('SELECT id FROM participants ORDER BY id').toArray()
       .flatMap(({ id }) => {
         const name = String(id).startsWith('tw-') ? this.identity?.name(String(id)) : id
         if (!name || (name !== id && !this.env.TWITCH?.publicNames)) return []
@@ -221,12 +230,14 @@ export class Market {
   async fetch(req: Request) {
     this.requests++
     const url = new URL(req.url)
+    if (url.pathname!=='/disconnect' && this.constrained(req.method==='POST' && url.pathname!=='/estimate'))
+      return fail(429,'Beta capacity reached. Try again in a minute.')
     if (this.identity && url.pathname.startsWith('/oauth/')) return this.identity.route(req)
     const session = req.headers.get('x-session')
     const id = req.headers.get('x-player') ?? (session && await this.identity?.resolve(session))
     if (!id) return fail(401, 'Unauthorised')
     const now = Date.now()
-    const sql = this.ctx.storage.sql
+    const sql = this.sql
     let limit = this.limits.get(id)
     if (!limit || limit.until <= now) {
       limit = { until: now + 1000, count: 0 }
@@ -236,6 +247,7 @@ export class Market {
     const full = sql.databaseSize >= 900_000_000
     if (!sql.exec('SELECT 1 FROM accounts WHERE id=?', id).toArray().length) {
       if (full) return fail(503, 'Storage limit')
+      if(this.constrained(true)) return fail(429,'Beta capacity reached. Try again in a minute.')
       this.ledger.create(id)
     }
     const snapshot = () => this.snapshot()
@@ -270,7 +282,7 @@ export class Market {
           case '/leaderboard': return json(this.rankings())
           case '/socket': {
             if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'Upgrade required')
-            if (this.ctx.getWebSockets().length >= 64 || this.ctx.getWebSockets(id).length >= 2)
+            if (this.ctx.getWebSockets().length >= (this.env.BETA?2:64) || this.ctx.getWebSockets(id).length >= 2)
               return fail(429, 'Connection limit')
             const [client, server] = Object.values(new WebSocketPair())
             this.ctx.acceptWebSocket(server, [id])
@@ -295,6 +307,7 @@ export class Market {
       const body = await req.json<Record<string, unknown>>()
       if (!body || typeof body !== 'object') return fail(400, 'Invalid body')
       if (session && await this.identity?.resolve(session) !== id) return fail(401, 'Unauthorised')
+      if(this.constrained(url.pathname!=='/estimate')) return fail(429,'Beta capacity reached. Try again in a minute.')
       if (url.pathname === '/playback' && session && this.env.TWITCH?.rewards)
         return await this.observe(id, session, body)
       if (url.pathname === '/participation') {

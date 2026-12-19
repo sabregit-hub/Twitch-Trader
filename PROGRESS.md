@@ -1,3 +1,27 @@
+# Phase 7 in progress — local beta validation
+
+**Next task.** Resolve Twitch data retention, redistribution and identity deletion requirements, then verify live OAuth and Helix with owner-provided app credentials in a private environment. Keep the loopback restriction and simulated preview until those checks pass. Before hosting, address coordinated portfolio manipulation, verify Cloudflare Free account settings and obtain explicit deployment approval. No publication, paid plan, cloud resources or Phase 8 work.
+
+## Local results
+
+- Strict TypeScript and 39 tests passed. Edge passed the two-player workflow. Chrome for Testing took 495 ms from player click to connected chart with OHLC in one fixture run. The extension test covered navigation, playback, fullscreen, resizing and a fill.
+- Isolated Miniflare bursts, three orders per player, with the optional beta limits off. Clients agreed on the final snapshot and version sequence. Holdings, history, activity and volume matched. Socket 65 was refused.
+
+| Sockets | Fills | Order burst | p95 | Market requests | SQL reads | SQL writes |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 12 | 73 ms | 26 ms | 29 | 496 | 132 |
+| 24 | 72 | 668 ms | 229 ms | 149 | 5,848 | 792 |
+| 64 | 192 | 1,931 ms | 675 ms | 389 | 30,664 | 2,112 |
+
+- Cached immutable completed candles for one market minute and indexed trade activity. The first Trade view with trends read 127 rows, a repeat read 7 on seeded history. Live candles, portfolio marks and fills still read authoritative storage.
+- A 70-second two-client test covered seven real alarms, candle rollover, quotes, entry and exit. First 60.086 s logged 25 requests, 394 market rows read, 29 written and 610,304 database bytes. A local workerd process used about 31 ms CPU over a 61 s sample. These measurements exclude identity SQL, alarm writes, demo setup and cloud accounting. The short test does not establish sustained capacity.
+- An accelerated 17,280 idle updates tested pruning. SQLite used 48,418,816 bytes after day one and 48,472,064 after day two. Day two used 33,116 reads and 28,798 writes. Adding 8,640 alarm schedules projects 37,438 idle writes per day. The test directly advances simulated frames and excludes trades, rewards, OAuth and external requests. Persistent event history still grows.
+- Optional BETA_LIMITS=1 caps admissions at two sockets and applies soft limits over each resident reporting window. Tests confirmed excess connections and writes were refused without changing confirmed holdings, cash or history. Counters reset on restart. Limits cannot prevent billing for rejected traffic or enforce account-wide quotas.
+
+## Hosting decision
+
+[Workers Free](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 daily requests and 10 ms HTTP CPU per request. [Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/) includes 100,000 requests, 13,000 GB-s, 5 million row reads and 100,000 row writes per day. Alarm invocations consume requests and scheduling consumes writes. A single always-resident 128 MB object projects 10,800 GB-s/day. Two continuous Trade tabs at one view and one estimate per tick project 34,560 requests plus 8,640 alarms, before fills, playback, reconnects and other clients. A 64-player burst is not a sustainable hosting target. Confirm actual CPU, usage, data access and overload recovery on Free before opening a beta. The [Twitch developer agreement](https://legal.twitch.com/en/legal/developer-agreement/) still leaves the project's historical data use and sharing unresolved. No live credentials or provider clearance were supplied.
+
 # Phase 6 update — original chart
 
 Replaced the third-party chart and attribution with an original Canvas renderer for both preview and MV3. Preserved the dense trading layout, candles, OHLC, crosshair, zoom, pan, log scale and player markers. The Inter font licence remains bundled. Type checks, Edge workflow with candle pixel and interaction checks, and Chrome extension fixture passed. Rebuilt ZIP and checked package for TradingView and Axiom references. Phase 7 remains on hold pending the integration checks below.

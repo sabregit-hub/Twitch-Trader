@@ -4,7 +4,7 @@ An unofficial multiplayer trading game planned for Twitch viewers on Chrome. All
 
 ## Getting started
 
-Phase 6 provides a local Chrome Manifest V3 extension and a four-tab trading interface. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
+The local beta preview provides a local Chrome Manifest V3 extension and a four-tab trading interface. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
 
 ## Load the Chrome extension
 
@@ -14,6 +14,12 @@ Phase 6 provides a local Chrome Manifest V3 extension and a four-tab trading int
 4. Drag the title bar, resize from the lower right and use the title bar buttons to minimise, restore or close. The browser saves the last size and position.
 
 This is a development build. It needs the local server and does not use a hosted service. The default extension uses Luna's simulated account. The SIM badge means viewer counts and prices are simulated even when streamer names are real. No real viewing rewards or Twitch login are active by default.
+
+## Local beta checks
+
+In PowerShell set `$env:BETA_LIMITS='1'` before starting the server to rehearse a two-socket beta. The default preview keeps the existing local limits. Each roughly one-minute reporting window allows up to 48 requests and pauses admissions at 2,500 market row reads. New accounts and writes also pause at 32 market row writes. In-flight queries and alarms can cross thresholds. The counters are local estimates and reset on restart. Use a fresh shell for normal development.
+
+Run `npm test` for the 4/24/64-player bursts and overload check. For the optional 70-second socket test and accelerated two-day retention check run `$env:BETA_SOAK='1'; node --test --test-name-pattern='beta soak|two days' backend.test.ts` in PowerShell. Tests use disposable local storage. See PROGRESS.md for measured limits and remaining release blockers.
 
 ## Development
 

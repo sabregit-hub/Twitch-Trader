@@ -24,7 +24,7 @@ export function preview() {
     licenses: read('./node_modules/@fontsource-variable/inter/LICENSE') }
 }
 
-function options(users: Record<string,string>, path: string, paused = false, port = 0, script = bundle(), twitch?: TwitchConfig, demo = false, roster?:string[]):ConstructorParameters<typeof Miniflare>[0] {
+function options(users: Record<string,string>, path: string, paused = false, port = 0, script = bundle(), twitch?: TwitchConfig, demo = false, roster?:string[], beta=false):ConstructorParameters<typeof Miniflare>[0] {
   return {
     host: '127.0.0.1', port, resourcePersistencePath: path, cf: false,
     logRequests: false, telemetry: { enabled: false },
@@ -34,7 +34,7 @@ function options(users: Record<string,string>, path: string, paused = false, por
       env: {
         ...(roster ? { ROSTER: {type:'json' as const,value:roster} } : {}),
         ...(demo && !twitch ? { DEMO: { type:'json' as const, value: preview() } } : {}),
-        USERS: { type: 'json', value: users }, PAUSED: { type: 'json', value: paused },
+        BETA: {type:'json',value:beta}, USERS: { type: 'json', value: users }, PAUSED: { type: 'json', value: paused },
         ...(twitch ? { TWITCH: { type: 'json' as const, value: twitch } } : {}),
         MARKET: { type: 'durable-object', worker: 'local-market', exportName: 'Market' }
       },
@@ -69,7 +69,7 @@ if (import.meta.main) {
   } catch { /* first run uses the offline seed */ }
   const path=(twitch?'.local/twitch':'.local/preview')+(ranked?'-ranked':'')
   const script=bundle()
-  const settings=()=>options(twitch?{}:users,path,env.PAUSED==='1',8787,script,twitch,!twitch,roster)
+  const settings=()=>options(twitch?{}:users,path,env.PAUSED==='1',8787,script,twitch,!twitch,roster,env.BETA_LIMITS==='1')
   const server=new Miniflare(settings())
   console.log('Local market', (await server.ready).origin)
   if (!twitch) console.log('Temporary local tokens', users)

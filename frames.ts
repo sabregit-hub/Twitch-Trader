@@ -10,9 +10,25 @@ type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[],
 function packed(stocks:Stock[],candles:Candle[]) {
   return JSON.stringify(Object.fromEntries(stocks.map((s,i)=>[s.ticker,candles[i]])))
 }
-function unpack(data:string,ticker:string,index:number):Candle|undefined {
-  const stored=JSON.parse(data)
-  return Array.isArray(stored)?stored[index]:stored[ticker]
+// Count completed SQL operations locally. Cursor read counters advance on consumption.
+export class MarketSql {
+  reads=0
+  writes=0
+  raw:SqlStorage
+  constructor(raw:SqlStorage){ this.raw=raw }
+  get databaseSize(){return this.raw.databaseSize}
+  exec(statement:string,...args:SqlStorageValue[]){
+    const cursor=this.raw.exec(statement,...args)
+    const record=()=>{
+      this.reads+=cursor.rowsRead
+      this.writes+=cursor.rowsWritten
+    }
+    if(!cursor.columnNames.length) record()
+    return {
+      one:()=>{const row=cursor.one();record();return row},
+      toArray:()=>{const rows=cursor.toArray();record();return rows}
+    }
+  }
 }
 const bar = (at: number) => Math.floor(at / minute) * minute
 function open(s: Stock): Candle {
@@ -23,8 +39,8 @@ function open(s: Stock): Candle {
 // One packed row per tick or trade. Trade frames are written inside the
 // ledger transaction. Always read from SQLite so rollbacks cannot leak prices.
 export class Frames implements MarketStore {
-  #sql: SqlStorage
-  constructor(sql: SqlStorage, now: number, demo = false, roster?:string[]) {
+  #sql: MarketSql
+  constructor(sql: MarketSql, now: number, demo = false, roster?:string[]) {
     this.#sql = sql
     sql.exec('CREATE TABLE IF NOT EXISTS frames(seq INTEGER PRIMARY KEY, at INTEGER, data TEXT)')
     sql.exec('CREATE INDEX IF NOT EXISTS by_time ON frames(at,seq)')
@@ -113,12 +129,23 @@ export class Frames implements MarketStore {
   mark(s: Stock, now: number) { this.#update(now, s) }
   advance(now: number, samples?: Record<string,Channel>) { this.#update(now, undefined, samples) }
 
+  // Only closed candles are immutable. Always read the live frame from SQLite.
+  #closed?:{minute:number,rows:{at:number,data:Record<string,Candle>|Candle[]}[]}
+  #completed(frame:Frame){
+    const current=bar(frame.at)
+    if(this.#closed?.minute!==current){
+      const rows=this.#sql.exec('SELECT at,data FROM bars WHERE at<? ORDER BY at DESC LIMIT 240',current)
+        .toArray().reverse().map(r=>({at:Number(r.at),data:JSON.parse(String(r.data))}))
+      this.#closed={minute:current,rows}
+    }
+    return this.#closed.rows
+  }
+
   trends() {
     const { frame } = this.latest()
-    const rows = this.#sql.exec('SELECT at,data FROM bars WHERE at>=? ORDER BY at', bar(frame.at)-60*minute)
-      .toArray().map(r => JSON.parse(String(r.data)))
-    return Object.fromEntries(frame.stocks.map((s,i) => [s.ticker, rows.flatMap(row=>{
-      const c=Array.isArray(row)?row[i]:row[s.ticker]
+    const rows=this.#completed(frame).filter(r=>r.at>=bar(frame.at)-60*minute)
+    return Object.fromEntries(frame.stocks.map((s,i) => [s.ticker, rows.flatMap(({data})=>{
+      const c=Array.isArray(data)?data[i]:data[s.ticker]
       return c?[c.close]:[]
     })]))
   }
@@ -127,12 +154,10 @@ export class Frames implements MarketStore {
     const { frame } = this.latest()
     const index = frame.stocks.findIndex(s => s.ticker === ticker)
     if (index < 0) throw Error('Unknown stock')
-    const rows = this.#sql.exec('SELECT at,data FROM bars ORDER BY at DESC LIMIT 240').toArray()
-    return [...rows.reverse().flatMap(r => {
-      const c=unpack(String(r.data),ticker,index)
-      return c?[{at:Number(r.at),...c}]:[]
-    }),
-      { at: bar(frame.at), ...frame.candles[index] }]
+    return [...this.#completed(frame).flatMap(({at,data}) => {
+      const c=Array.isArray(data)?data[index]:data[ticker]
+      return c?[{at,...c}]:[]
+    }), { at: bar(frame.at), ...frame.candles[index] }]
   }
 
   snapshot(paused: boolean) {

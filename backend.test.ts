@@ -12,12 +12,29 @@ const order = (request: string, shares = 1, side = 'buy') => ({ request, order: 
 type Snapshot = { version: number, minute: number, status: string,
   stocks: { ticker: string, price: number, candle: { volume: number, close: number } }[] }
 
-async function fixture(t: TestContext, count = 3) {
+async function fixture(t: TestContext, count = 3, beta = false, capped=false) {
   const dir = mkdtempSync(join(tmpdir(), 'trader-local-'))
   const ids = Array.from({ length: count }, (_, i) => 'user' + i)
   const users = Object.fromEntries(ids.map(id => [id, randomUUID()]))
   const sockets: WebSocket[] = []
-  let server = start(users, dir)
+  // Diagnostics are injected only into the isolated load-test bundle.
+  const script=beta?bundle().replace('this.requests++;', `
+    if(new URL(req.url).pathname==='/day') {
+      let at=this.frames.latest().frame.at;
+      const {reads,writes}=this.sql;
+      for(let hour=0;hour<24;hour++) this.ctx.storage.transactionSync(()=>{
+        for(let i=0;i<360;i++) this.frames.advance(at+=10000);
+      });
+      return Response.json({reads:this.sql.reads-reads,writes:this.sql.writes-writes,
+        bytes:this.sql.databaseSize,history:this.frames.history('MINTARC').length});
+    }
+    if(new URL(req.url).pathname==='/metrics') return Response.json({
+      requests:this.requests, sockets:this.ctx.getWebSockets().length,
+      reads:this.sql.reads,writes:this.sql.writes,bytes:this.sql.databaseSize
+    });
+    this.requests++;
+  `):undefined
+  let server = start(users, dir,false,0,script,undefined,beta,undefined,capped)
   let origin = (await server.ready).origin
   async function stop() {
     for (const socket of sockets.splice(0)) socket.close()
@@ -142,9 +159,21 @@ test('capacity, invalid payloads and untrusted player fields', async t => {
   for (const r of failed) assert.match(String(r.reason), /Slow down/)
 })
 
-test('basic load: 24 sockets receive identical versions through 72 concurrent orders', async t => {
-  const { api, connect, ids } = await fixture(t, 24)
+for(const size of [4,24,64]) test('beta load: '+size+' sockets, shared fills and Trade views', async t => {
+  const { api, connect, ids } = await fixture(t, size, true)
   const clients = await Promise.all(ids.map((_, i) => connect(i)))
+  const metrics=()=>api(0,'metrics')
+  const baseline=await metrics()
+  assert.equal(baseline.sockets,size)
+  const view='view?tab=Trade&ticker='+ticker+'&trends=1'
+  const initial=await api(0,view)
+  assert.ok(initial.series.length>=121)
+  const cold=await metrics()
+  await api(0,view)
+  const warm=await metrics()
+  assert.ok(cold.reads-baseline.reads>=120)
+  assert.ok(warm.reads-cold.reads<30)
+  const baselineVersion=(await api(0,"market")).version
   const latencies: number[] = []
   const start = performance.now()
   for (let round = 0; round < 3; round++) {
@@ -158,19 +187,41 @@ test('basic load: 24 sockets receive identical versions through 72 concurrent or
   const last = await api(0, 'market')
   for (const c of clients) {
     assert.deepEqual(await c.next(last.version - 1), last)
-    assert.deepEqual(c.messages.map(m => m.version), clients[0].messages.map(m => m.version))
-    assert.ok(c.messages.length >= 73)
+    const versions=(messages:Snapshot[])=>messages.filter(m=>m.version>baselineVersion&&m.version<=last.version).map(m=>m.version)
+    assert.deepEqual(versions(c.messages), versions(clients[0].messages))
+    assert.ok(versions(c.messages).length >= size*3)
   }
   await Promise.all(ids.map(async (_, i) => {
-    const p = await api(i, 'portfolio')
+    const {p,series,recent}=await api(i,view)
+    assert.equal(recent.trades.length,Math.min(40,size*3))
+    assert.equal(series.reduce((sum:number,b:{volume:number})=>sum+b.volume,0),size*3)
     assert.equal(p.positions[0].shares, 1)
     assert.ok(p.cash >= 0)
     assert.equal((await api(i, 'history')).length, 3)
   }))
   const bars = await api(0, 'candles?ticker=' + ticker)
-  assert.equal(bars.reduce((v: number, c: {volume:number}) => v + c.volume, 0), 72)
+  assert.equal(bars.reduce((v: number, c: {volume:number}) => v + c.volume, 0), size*3)
   latencies.sort((a,b) => a-b)
-  t.diagnostic(`72 orders in ${elapsed.toFixed(0)} ms, p95 ${latencies[68].toFixed(0)} ms`)
+  const end=await metrics()
+  assert.ok(end.writes>warm.writes)
+  t.diagnostic(JSON.stringify({...end,orders:latencies.length,ms:Math.round(elapsed),
+    p95:Math.round(latencies[Math.ceil(latencies.length*.95)-1]),coldReads:cold.reads-baseline.reads,warmReads:warm.reads-cold.reads}))
+  if(size===64) await assert.rejects(connect(0),/Socket failed/)
+})
+
+test('beta admission and write limits preserve confirmed balances',async t=>{
+  const {connect,api}=await fixture(t,3,true,true)
+  await connect(0)
+  await connect(1)
+  await assert.rejects(connect(2),/Socket failed/)
+  for(let i=0;i<3;i++) await api(i%2,'trade',order('ok'+i))
+  const before=await api(0,'portfolio')
+  assert.ok((await api(0,'metrics')).writes>=32)
+  await api(0,'trade',order('blocked'),429)
+  const after=await api(0,'portfolio')
+  assert.equal(after.cash,before.cash)
+  assert.deepEqual(after.positions,before.positions)
+  assert.equal((await api(0,'history')).length,2)
 })
 
 test('offline recovery rejects stale trades, advances four personal cycles and retains boundary pricing', async t => {
@@ -209,4 +260,42 @@ test('scheduled alarm advances the entire market without adding player volume', 
   assert.deepEqual(next, await b.next(b.first.version))
   assert.notEqual(next.stocks[0].price, a.first.stocks[0].price)
   assert.ok(next.stocks.every(s => s.candle.volume === 0))
+})
+
+if(process.env.BETA_SOAK==='1') test('beta soak over a usage window and candle rollover',{timeout:100000},async t=>{
+  const {connect,api}=await fixture(t,2,true,true)
+  const clients=await Promise.all([connect(0),connect(1)])
+  const start=await api(0,'market')
+  let version=start.version
+  const view='view?tab=Trade&ticker='+ticker
+  await api(0,'trade',order('opening'))
+  version=(await api(0,'market')).version
+  for(let i=1;i<=7;i++){
+    const [a,b]=await Promise.all(clients.map(c=>c.next(version,15000)))
+    assert.deepEqual(a,b)
+    version=a.version
+    const [left,right]=await Promise.all([0,1].map(async id=>{
+      const tab=await api(id,view)
+      await api(id,'estimate',order('estimate'))
+      return tab.series
+    }))
+    assert.deepEqual(left,right)
+    assert.equal(left.at(-1).at,a.minute)
+    if(i===5||i===7) t.diagnostic(JSON.stringify(await api(0,'metrics')))
+    if(i===7) assert.ok(a.minute>start.minute)
+  }
+  await api(0,'trade',order('close',1,'sell'))
+  assert.equal((await api(0,'portfolio')).positions.length,0)
+})
+
+if(process.env.BETA_SOAK==='1') test('beta two days of idle ticks including pruning',{timeout:120000},async t=>{
+  const {api}=await fixture(t,1,true)
+  const first=await api(0,'day')
+  const second=await api(0,'day')
+  t.diagnostic(JSON.stringify({first,second}))
+  assert.equal(second.history,241)
+  assert.ok(second.bytes<first.bytes*1.1)
+  assert.ok(second.writes>first.writes)
+  assert.ok(second.writes+8640<100000)
+  assert.ok(second.reads<5000000)
 })

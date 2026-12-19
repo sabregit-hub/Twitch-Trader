@@ -112,6 +112,9 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, id TEXT, request TEXT,
         at INTEGER, kind TEXT, payload TEXT, receipt TEXT, UNIQUE(id,request));
       CREATE INDEX IF NOT EXISTS recent ON events(id,kind,at);
+      CREATE INDEX IF NOT EXISTS fills_by_symbol ON events(json_extract(receipt,'$.ticker'),seq) WHERE kind='trade';
+      CREATE INDEX IF NOT EXISTS flow_by_symbol ON events(json_extract(receipt,'$.ticker'),at) WHERE kind='trade';
+      CREATE INDEX IF NOT EXISTS user_activity ON events(id,seq) WHERE kind='trade' OR json_extract(receipt,'$.amount')>0;
       CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY, at INTEGER);
       INSERT OR IGNORE INTO timeline VALUES(1,0);
     `)
