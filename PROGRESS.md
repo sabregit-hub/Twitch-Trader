@@ -1,3 +1,21 @@
+# Phase 1 complete — local simulation
+
+Implemented market.ts, simulate.ts and market.test.ts. Twenty fictional tickers use three liquidity depths. A 10-second step combines weak log-price mean reversion, independent noise and live volatility. Fresh minute samples compare viewers with an adaptive live-only baseline and the previous live sample. Offline gaps preserve the baseline. Orders move a separate bounded inventory curve. Execution averages the curve across each order with a provisional 0.1% half-spread. All flow is synthetic.
+
+## Verification
+
+Node 24.21.0 ran both CLI scenarios and passed 8/8 tests. Seed 42 produced the following results.
+
+- 24 hours without orders, 172,800 stock ticks. Identical replay, all stocks moved, minimum low-to-high range 5.48%, daily realised volatility 6.60–6.73%, largest live/offline move 0.13%.
+- 30 days with alternating pressure and quiet periods, 5,184,000 stock ticks. Prices stayed between $70.43 and $135.04 (rounded), daily realised volatility 6.74–10.07%, largest tick 1.33%.
+- Tested audience sensitivity, depth, saturation, invalid inputs, splitting and reversing orders, 500 random closed trading sequences and 500 ten-minute launch trades. Fixed-reference round trips lost spread. Launch trades showed both gains and losses.
+
+Volatility limits are provisional simulation checks. These scenarios cannot rule out every exploit. Persistent net demand can saturate impact. A large order can temporarily inflate marked wealth relative to liquidation value. Check ranking manipulation and rounding when accounts exist. Floating-point quotes are for simulation only. Phase 0 restrictions still apply to real integrations.
+
+## Next task — Phase 2, not started
+
+Define integer currency precision and rounding for quotes, then implement a local virtual account with configurable starting cash and one atomic, idempotent buy. Test insufficient funds, duplicate requests, concurrent buys and first-success UTC anchoring before adding sales.
+
 # Phase 0 feasibility report
 
 **Review complete. Proceed with fictional Phase 1 only.** The proposed stack is technically plausible for a small beta. Live data rights, viewing incentives and integration permissions remain open. No code, credentials, deployment or spending.
@@ -24,8 +42,6 @@ Use one authoritative SQLite Durable Object with WebSocket broadcasts. A continu
 
 In Phase 3 measure write amplification, storage growth, CPU and heartbeat load. Cap admissions and pause before exhaustion. Test alarm recovery and stale-state rejection. Stay on Free with no automatic upgrades. Capacity remains unproven.
 
-## Verification and next task
+## Phase 0 verification
 
 Reviewed linked sources and checked quota arithmetic. No runtime, OAuth, browser or load testing performed.
-
-**Phase 1 first task** — Create a standalone TypeScript simulation with central configuration, 20 fictional stocks, a seeded generator and a pure 10-second pricing step. Run a repeatable 24-hour no-trader scenario with changing audiences and live/offline transitions. Assert identical replay, finite positive prices and measurable movement, then record volatility and transition results before testing trading pressure and manipulation. No network, UI or deployment.
