@@ -1,3 +1,9 @@
+# Phase 7 — live Helix pagination fixed
+
+Twitch accepted the app credentials and returned 21 profiles. Get Streams returned one live row and a pagination cursor. The previous implementation rejected every cursor, causing the launcher to misreport a connectivity failure. The client now follows bounded pages, retains channel filters, restarts pagination on token renewal and rejects incomplete, oversized and looping results. Provider failures identify the lookup stage. Type checks and 45 regression tests passed, including short pages, an empty final page, a failed continuation and cursor loops.
+
+The private server launched with all 20 regular channels and temporary Forsen. First live Helix sample at 16:50:26 UTC was 7,539 viewers. The diagnostic launcher exited when its output pipe closed. Restarted independently at 16:52:52 UTC and confirmed the active extension session endpoint and 21 listings after a full refresh. At 16:53:53 UTC Forsen changed from 7,539 to 7,881 viewers. Reconstructing the counterfactual tick with the previous audience and identical other inputs gave +0.0148152 TB attributable to that change. Both isolated Chrome tests passed. No trades placed. Rotate the disclosed secret privately before further development and decouple durable account identity from secret rotation before beta.
+
 # Phase 7 — live startup race fixed
 
 Reproduced "Twitch feed unavailable" with valid fixture credentials when an alarm was already fetching Helix. The startup check now waits for the in-flight update while keeping the next alarm scheduled. All 10 Twitch tests and strict type checks passed, including the overlapping valid and rejected credential cases. No real credential was read. The local ledger had one linked account with no trades. App-secret rotation can change the account lookup key.

@@ -33,6 +33,7 @@ test('Helix discovery, app renewal, zero viewers, complete offline result and st
     assert.deepEqual(url.searchParams.getAll('user_id'), ['123','456'])
     assert.equal(url.searchParams.get('first'), '100')
     const row = {user_id:'123', type:'live', viewer_count:0}
+    if(url.searchParams.get('after')==='partial') return new Response(null,{status:503})
     switch (++attempts) {
       case 1: return Response.json({data:[row], pagination:{}})
       case 2: return Response.json({data:[row], pagination:{cursor:'partial'}})
@@ -310,4 +311,25 @@ test('launcher waits for an overlapping scheduled Helix refresh and preserves pr
       else assert.match(result.error??'',/rejected the credentials/)
     }finally{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})}
   }
+})
+
+test('filtered live streams follow short pages including an empty last page, reject looping cursors',async()=>{
+  const seen:string[]=[]
+  let loop=false
+  const api=new Twitch(cfg,async input=>{
+    const url=new URL(String(input))
+    if(url.pathname==='/oauth2/token') return Response.json({access_token:'app',expires_in:3600})
+    assert.deepEqual(url.searchParams.getAll('user_id'),['123','456','789'])
+    const cursor=url.searchParams.get('after')??''
+    seen.push(cursor)
+    if(!cursor) return Response.json({data:[{user_id:'123',type:'live',viewer_count:7539}],pagination:{cursor:'next+/='}})
+    if(cursor==='next+/=') return Response.json({data:[{user_id:'456',type:'live',viewer_count:60}],
+      pagination:{cursor:loop?cursor:'last'}})
+    return Response.json({data:[],pagination:{}})
+  })
+  const ids=['123','456','789']
+  assert.deepEqual([...(await api.streams(ids))],[['123',7539],['456',60]])
+  assert.deepEqual(seen,['','next+/=','last'])
+  loop=true
+  await assert.rejects(api.streams(ids),/Invalid Twitch response/)
 })

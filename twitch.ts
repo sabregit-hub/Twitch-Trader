@@ -92,12 +92,24 @@ export class Twitch {
     for (let attempt = 0; ; attempt++) {
       const token = userToken ?? await this.#appToken()
       try {
-        const r = await this.#request(api + path + '?' + params, {
-          headers: { 'Client-Id': this.#cfg.client, Authorization: 'Bearer ' + token }
-        })
-        const body = await r.json() as { data: Record<string,unknown>[], pagination?: {cursor?: string} }
-        check(Array.isArray(body.data) && !body.pagination?.cursor)
-        return body.data
+        // A filtered Streams response may have a cursor even with only one live channel.
+        // Restart from page one on token renewal. Never publish a partial live set.
+        params.delete('after')
+        const rows:Record<string,unknown>[]=[]
+        const cursors=new Set<string>()
+        while(true){
+          const r = await this.#request(api + path + '?' + params, {
+            headers: { 'Client-Id': this.#cfg.client, Authorization: 'Bearer ' + token }
+          })
+          const body = await r.json() as { data: Record<string,unknown>[], pagination?: {cursor?: string} }
+          check(Array.isArray(body.data) && rows.length+body.data.length<=ids.length)
+          rows.push(...body.data)
+          const cursor=body.pagination?.cursor
+          if(cursor===undefined || cursor==='') return rows
+          check(path==='streams' && typeof cursor==='string' && !cursors.has(cursor) && cursors.size<4)
+          cursors.add(cursor)
+          params.set('after',cursor)
+        }
       } catch (err) {
         if (userToken || attempt || !(err instanceof Revoked)) throw err
         this.#app = undefined
@@ -145,9 +157,11 @@ export class Audience {
     const now = Date.now()
     if (now < this.#next) return
     this.#next = now + period
+    let stage='channel lookup'
     try {
       const profiles = roster ? await this.#api.users(roster,undefined,true) : await this.#api.users(this.#entries.map(([,id])=>id))
       const ids=profiles.map(p=>p.id)
+      stage='live stream lookup'
       const live = await this.#api.streams(ids)
       this.#channels = Object.fromEntries(profiles.map((p,i) => [roster?'T'+p.id:this.#entries[i][0],
         { ...p, live: live.has(p.id), viewers: live.get(p.id) ?? 0 }]))
@@ -156,7 +170,7 @@ export class Audience {
       return this.#channels
     } catch (error) {
       this.failure=error instanceof Error && /^(Twitch rejected|Twitch rate limited|Incomplete Twitch roster)/.test(error.message)
-        ? error.message : 'Twitch data unavailable. Check internet access and retry.'
+        ? error.message : 'Twitch '+stage+' failed. '+(error instanceof Error && error.message==='Invalid Twitch response'?'Incomplete or invalid response.':'Check network and provider availability.')
       this.#expires = 0
     }
   }
