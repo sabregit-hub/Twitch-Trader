@@ -1,3 +1,23 @@
+# Phase 3 complete — local multiplayer backend
+
+One loopback Worker routes authenticated local players to a shared SQLite Durable Object in Miniflare. ledger.ts shares the tested Phase 2 rules between Node and the Worker. Each fill commits the account, market frame, candle volume and receipt atomically. Private portfolio/history responses stay off the public market socket. Both rankings use opt-in identities and executable exit values.
+
+Alarms target 10 seconds. Versioned WebSocket snapshots include all 20 prices and current one-minute OHLCV. Reconnecting fetches full state. Store one packed frame per tick or fill for 24 hours plus the prior boundary mark. Keep one day of completed minute bars. Downtime produces no invented trades or missed candles. Reject trading after 30 seconds without a tick or while paused.
+
+## Verification
+
+- Node 24.21.0, Miniflare 5.20261216.0. Both strict TypeScript checks and 28/28 tests passed (8 market, 14 ledger, 6 backend).
+- Real local WebSockets, opt-in/out, isolated accounts, shared candles, duplicate requests, concurrent oversells, rate limiting, restart, pause and reconnect passed. A test-only clock jump covered four missed personal cycles, stale rejection, alarm recovery and old-frame pruning.
+- Local load run with 24 sockets and three waves of 24 simultaneous trades completed 72 fills in 532 ms. Order response p95 was 194 ms. Every socket received the same version sequence. All 24 histories, holdings and aggregate volume reconciled. These are local observations, not cloud performance guarantees.
+
+## Operating limits and next task
+
+Local safeguards include 64 sockets total, two per identity, 20 requests per second per resident identity, five successful trades per second, 2 KiB request bodies, a 900 MB storage guard for new accounts and POSTs, and periodic usage logs. A three-frame smoke sample averaged 3.28 KB of JSON per frame before SQLite overhead. The trade log grows with usage. Indexes, pruning and trade writes also consume quotas. Cloud CPU, billing counters, sustained load and future heartbeat costs remain unverified. No deployment, paid resources, player reward endpoint or Twitch calls.
+
+Phase 0 policy gates and coordinated ranking manipulation remain open. Local tokens rotate at restart and are solely for fictional players.
+
+**Next task — Phase 4, not started.** Review the outstanding Twitch data and identity permissions before implementing the OAuth account link. Start with the minimum-scope callback and permanent-ID mapping only once the associated retention and revocation requirements are resolved.
+
 # Phase 2 complete — local transaction engine
 
 Implemented economy.ts and economy.test.ts with Node's built-in SQLite. Local files support restart recovery. Immediate transactions serialise writers across connections. Market impact, positions, cash and the replayable receipt commit together. Successful trades are limited to five per second per account by default.
@@ -18,10 +38,6 @@ At the opening price, buying 97 MINTARC cost $9,896.33. Multiplying the last quo
 ## Verification and limits
 
 Node 24.21.0 passed 22/22 tests (14 economy, 8 market). Covered cross-thread duplicate orders and races for cash and holdings, injected rollback, file reopen, four missed cycles, exact boundaries, partial sales, reward timing, duplicate tabs, UTC cap, percentage returns, manipulation and 1,000 seeded mixed steps. Two initial restart test cleanup failures were fixed by making close idempotent. No cloud or real playback tests. Local mark and receipt logs grow without retention limits and are unsuitable for direct free-tier deployment.
-
-## Next task — Phase 3, not started
-
-Isolate local SQLite access behind a storage interface and run the same transaction and restart cases against a local SQLite Durable Object. Preserve boundary marks and atomic receipts while batching market writes. No public deployment.
 
 # Phase 1 complete — local simulation
 

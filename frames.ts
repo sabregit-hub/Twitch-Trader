@@ -1,0 +1,89 @@
+import { config, initial, price, tick, type Stock } from './market.ts'
+import { economy, type MarketStore } from './ledger.ts'
+
+export const interval = config.tickSeconds * 1000
+const minute = 60000
+type Candle = { open: number, high: number, low: number, close: number, volume: number }
+type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[] }
+const bar = (at: number) => Math.floor(at / minute) * minute
+function open(s: Stock): Candle {
+  const p = price(s)
+  return { open: p, high: p, low: p, close: p, volume: 0 }
+}
+
+// One packed row per tick or trade. Trade frames are written inside the
+// ledger transaction. Always read from SQLite so rollbacks cannot leak prices.
+export class Frames implements MarketStore {
+  #sql: SqlStorage
+  constructor(sql: SqlStorage, now: number) {
+    this.#sql = sql
+    sql.exec('CREATE TABLE IF NOT EXISTS frames(seq INTEGER PRIMARY KEY, at INTEGER, data TEXT)')
+    sql.exec('CREATE INDEX IF NOT EXISTS by_time ON frames(at,seq)')
+    sql.exec('CREATE TABLE IF NOT EXISTS bars(at INTEGER PRIMARY KEY, data TEXT)')
+    if (!sql.exec('SELECT 1 FROM frames LIMIT 1').toArray().length) {
+      const stocks = initial()
+      this.#save({ at: now, lastTick: now, stocks, candles: stocks.map(open) })
+    }
+  }
+
+  latest(before = Number.MAX_SAFE_INTEGER) {
+    const row = this.#sql.exec('SELECT seq,data FROM frames WHERE at<? ORDER BY at DESC,seq DESC LIMIT 1', before).one()
+    return { version: Number(row.seq), frame: JSON.parse(String(row.data)) as Frame }
+  }
+
+  stock(ticker: string, before: number) {
+    const stock = this.latest(before).frame.stocks.find(s => s.ticker === ticker)
+    if (!stock) throw Error('Unknown stock')
+    return stock
+  }
+
+  #save(f: Frame) {
+    this.#sql.exec('INSERT INTO frames(at,data) VALUES(?,?)', f.at, JSON.stringify(f))
+  }
+
+  #update(now: number, trade?: Stock) {
+    const { frame: f } = this.latest()
+    if (now < f.at) throw Error('Clock moved backwards')
+    if (bar(now) !== bar(f.at)) {
+      this.#sql.exec('INSERT INTO bars VALUES(?,?)', bar(f.at), JSON.stringify(f.candles))
+      f.candles = f.stocks.map(open)
+      // Preserve the last frame before the earliest possible personal reset.
+      this.#sql.exec('DELETE FROM frames WHERE seq < (SELECT seq FROM frames WHERE at < ? ORDER BY at DESC,seq DESC LIMIT 1)', now - economy.cycleMs)
+      this.#sql.exec('DELETE FROM bars WHERE at < ?', bar(now) - economy.cycleMs)
+    }
+    const random = crypto.getRandomValues(new Uint32Array(f.stocks.length))
+    f.stocks = f.stocks.map((s, i) => {
+      if (trade && s.ticker !== trade.ticker) return s
+      const next = trade ?? tick(s, random[i] / 2147483648 - 1)
+      const c = f.candles[i]
+      c.close = price(next)
+      c.high = Math.max(c.high, c.close)
+      c.low = Math.min(c.low, c.close)
+      c.volume += Math.abs(next.netShares - s.netShares)
+      return next
+    })
+    f.at = now
+    if (!trade) f.lastTick = now
+    this.#save(f)
+  }
+
+  mark(s: Stock, now: number) { this.#update(now, s) }
+  advance(now: number) { this.#update(now) }
+
+  history(ticker: string) {
+    const { frame } = this.latest()
+    const index = frame.stocks.findIndex(s => s.ticker === ticker)
+    if (index < 0) throw Error('Unknown stock')
+    const rows = this.#sql.exec('SELECT at,data FROM bars ORDER BY at DESC LIMIT 240').toArray()
+    return [...rows.reverse().map(r => ({ at: Number(r.at), ...JSON.parse(String(r.data))[index] })),
+      { at: bar(frame.at), ...frame.candles[index] }]
+  }
+
+  snapshot(paused: boolean) {
+    const { version, frame: f } = this.latest()
+    const validUntil = f.lastTick + 3 * interval
+    return { version, at: f.at, minute: bar(f.at), validUntil,
+      status: paused ? 'paused' : Date.now() >= validUntil ? 'stale' : 'open',
+      stocks: f.stocks.map((s, i) => ({ ticker: s.ticker, price: price(s), candle: f.candles[i] })) }
+  }
+}

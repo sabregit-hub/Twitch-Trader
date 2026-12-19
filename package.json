@@ -1,0 +1,17 @@
+{
+  "name": "streamer-market-local",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test market.test.ts economy.test.ts backend.test.ts",
+    "start": "node local.ts",
+    "check": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --types @cloudflare/workers-types --lib es2024 worker.ts && tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module nodenext --types node local.ts backend.test.ts economy.test.ts market.test.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261216.0",
+    "typescript": "7.1.2"
+  }
+}
