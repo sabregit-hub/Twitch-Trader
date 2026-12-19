@@ -4,7 +4,7 @@ An unofficial multiplayer trading game planned for Twitch viewers on Chrome. All
 
 ## Getting started
 
-Phase 3 runs locally with fictional markets and virtual accounts. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
+Phase 4 runs locally with fictional markets by default. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
 
 Use Node.js 24.21 and npm from this directory. The first install downloads development dependencies. No cloud account, deployment or paid service is required.
 
@@ -34,6 +34,20 @@ Invoke-RestMethod "$base/portfolio" -Headers $headers
 - POST /estimate and /trade take an order as above. Buy orders also accept budget in cents instead of shares. Retry the same trade with its original request ID. POST /participation with `{"enabled":true}` to join both rankings or false to leave.
 - Use `new WebSocket('ws://127.0.0.1:8787/socket', ['market', token])` for read-only market snapshots. Each connection receives the latest full state, then updates on ticks and fills. Close when unused. On reconnect refetch candles and portfolio. Treat expired validUntil, non-open status or disconnection as unavailable.
 
+## Optional Twitch integration
+
+The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. No extension or trading UI is included.
+
+For local OAuth testing with a registered confidential app, set TWITCH_ENABLED to 1 and supply TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET through the server process environment. Keep secrets out of the repository, browser and logs. The exact callback is `http://127.0.0.1:8787/oauth/callback`. Confirm Twitch accepts and registers this loopback URI before testing. Start with `npm start` and open `http://127.0.0.1:8787/oauth/start` in the same browser that will complete consent.
+
+This requests basic identity without email access. The local callback returns a private game session in JSON for API testing. Treat it like a password. Use it as the bearer token above. One session per account lasts at most 50 minutes. Reauthorise after a restart. A keyed lookup of the permanent user ID links the account in .local/twitch. Changing the app secret changes that lookup. Authenticated POST /disconnect removes the link and participation and attempts Twitch revocation. Reconnecting after unlinking creates a new account.
+
+Additional settings are off by default. Review the open policy and deletion issues in PROGRESS.md before enabling them.
+
+- TWITCH_LISTINGS accepts a JSON mapping of existing fictional tickers to distinct Twitch user ID strings. The server resolves names and live audiences once per minute. Unmapped stocks remain simulated. Market status stays stale until the first complete refresh.
+- TWITCH_PUBLIC_NAMES set to 1 permits the existing participation endpoint for signed-in players. Public rankings still require individual opt-in.
+- TWITCH_REWARDS set to 1 enables authenticated POST /playback. Provide a unique request ID and the fields returned by sampleVideo in twitch.ts every 60 seconds, independent of the market socket. Use the same ID on retries. This sampler requires an advancing live video with infinite duration. Browser event wiring and testing on Twitch remain for Phase 6.
+
 ## Standalone simulation
 
 ```sh
@@ -60,4 +74,4 @@ game.close()
 
 The default SQLite database is in memory. Pass a file path to Economy to persist sessions. Create each account once. Use a distinct request ID per trade or playback sample and reuse it on retries. Amounts are cents, quantities are whole shares and times are UTC epoch milliseconds. Budget buys take the largest affordable whole quantity within the specified budget and reject fills exceeding available cash.
 
-Economy settings and shared accounting live in ledger.ts. The standalone economy.ts adapter takes trusted simulation inputs. The Worker never accepts player IDs, prices or reward claims as authoritative client inputs. Twitch authentication and playback detection remain outside Phase 3.
+Economy settings and shared accounting live in ledger.ts. The standalone economy.ts adapter takes trusted simulation inputs. The Worker never accepts player IDs, prices or reward amounts as authoritative client inputs.

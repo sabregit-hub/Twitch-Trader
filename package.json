@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test market.test.ts economy.test.ts backend.test.ts",
+    "test": "node --test market.test.ts economy.test.ts backend.test.ts twitch.test.ts",
     "start": "node local.ts",
-    "check": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --types @cloudflare/workers-types --lib es2024 worker.ts && tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module nodenext --types node local.ts backend.test.ts economy.test.ts market.test.ts"
+    "check": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --types @cloudflare/workers-types --lib es2024 worker.ts && tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module nodenext --types node local.ts backend.test.ts economy.test.ts market.test.ts twitch.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261217.1",

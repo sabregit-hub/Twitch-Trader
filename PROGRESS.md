@@ -1,3 +1,23 @@
+# Phase 4 — local implementation tested, live verification outstanding
+
+## Policy review
+
+The [Twitch Developer Services Agreement](https://legal.twitch.com/legal/developer-agreement) §VI covers derived insights, sharing, unlinking and deletion. The storage provision has a limited 24-hour cache exception without onward sharing. A user opting in does not establish Twitch permission. The owner authorised building all paths. No written Twitch clearance was supplied or established for historical audience baselines, market broadcasts, leaderboard names or third-party processing. [Engagement guidance](https://help.twitch.tv/s/article/how-to-handle-view-follow-bots?language=en_US) prohibits artificial inflation and does not expressly approve watch-time credits. The [Terms of Service](https://legal.twitch.com/en/legal/terms-of-service) still require review before injecting page controls. No live settings were activated.
+
+## Implementation
+
+- Implemented [authorisation code and app grants](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/), five-minute single-use browser-bound state, [token validation](https://dev.twitch.tv/docs/authentication/validate-tokens/), client and permanent subject checks, private sessions and [disconnect](https://dev.twitch.tv/docs/authentication/revoke-tokens/). No email scope. The SQLite link uses a keyed ID lookup and independent game account key. Names and tokens stay in memory. Session lifetime is capped at 50 minutes with five-minute rechecks and fresh login after cold starts. Detected revocations unlink accounts and remove ranking participation.
+- [Get Users](https://dev.twitch.tv/docs/api/reference/users) resolves configured IDs, including renamed channels. [Get Streams](https://dev.twitch.tv/docs/api/reference/streams) batches live counts. Only complete samples affect pricing. Failed refreshes suppress stale data and block fills. Zero-viewer live channels remain distinct from offline channels.
+- Optional playback samples require server-confirmed live status, advancing playback and recent server timestamps. Muted video is eligible. Account-wide time limits, request replay protection and the UTC cap remain in the ledger. No browser injection.
+
+## Verification and limitations
+
+Both strict TypeScript checks and 32/32 tests passed, including four Twitch tests using simulated responses. Verified callback binding, expiry and replay, mismatched identity, unexpected scopes, app token renewal, incomplete responses, rate-limit errors, private defaults, renamed-user account recovery, opt-in rankings, stale trade rejection, stalled playback, duplicate rewards, revocation and disconnect. Regression load passed with 24 sockets and 72 orders in 721 ms, p95 263 ms. Fixed a missing-listings binding error and a test clock that reset before the restart fixture initialised.
+
+No Twitch app credentials were available. No real OAuth, Helix, browser playback, public deployment or paid services were used. The loopback callback and empty scope request need live verification. Sessions may end on object eviction. App-secret rotation needs a link migration. Leaderboards show active Twitch sessions only. Revocations outside an active session, deletion of retained derived history and preventing repeat starting grants after unlinking remain unresolved. Browser reports cannot establish human attention. Coordinated trading risk remains open.
+
+**Next task — still Phase 4.** Verify the registered callback, minimum-scope grant, live ID match, revocation and deletion with an authorised test app. Resolve the data and reward gates before enabling live distribution. Phase 5 has not started.
+
 # Phase 3 complete — local multiplayer backend
 
 One loopback Worker routes authenticated local players to a shared SQLite Durable Object in Miniflare. ledger.ts shares the tested Phase 2 rules between Node and the Worker. Each fill commits the account, market frame, candle volume and receipt atomically. Private portfolio/history responses stay off the public market socket. Both rankings use opt-in identities and executable exit values.
@@ -15,8 +35,6 @@ Alarms target 10 seconds. Versioned WebSocket snapshots include all 20 prices an
 Local safeguards include 64 sockets total, two per identity, 20 requests per second per resident identity, five successful trades per second, 2 KiB request bodies, a 900 MB storage guard for new accounts and POSTs, and periodic usage logs. A three-frame smoke sample averaged 3.28 KB of JSON per frame before SQLite overhead. The trade log grows with usage. Indexes, pruning and trade writes also consume quotas. Cloud CPU, billing counters, sustained load and future heartbeat costs remain unverified. No deployment, paid resources, player reward endpoint or Twitch calls.
 
 Phase 0 policy gates and coordinated ranking manipulation remain open. Local tokens rotate at restart and are solely for fictional players.
-
-**Next task — Phase 4, not started.** Review the outstanding Twitch data and identity permissions before implementing the OAuth account link. Start with the minimum-scope callback and permanent-ID mapping only once the associated retention and revocation requirements are resolved.
 
 # Phase 2 complete — local transaction engine
 

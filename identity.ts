@@ -1,0 +1,124 @@
+import { Revoked, Twitch } from './twitch.ts'
+
+const encode = (s: string) => new TextEncoder().encode(s)
+const base64 = (data: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(data)))
+const digest = async (s: string) => base64(await crypto.subtle.digest('SHA-256', encode(s)))
+const minute = 60000
+const reply = (data: unknown, status = 200) => Response.json(data, { status,
+  headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })
+
+// OAuth grants stay in memory. A cold start always requires fresh validation
+// through login. Only a keyed lookup and independent game account key survive.
+export class Identity {
+  #ctx: DurableObjectState
+  #api: Twitch
+  #key: Promise<CryptoKey>
+  #sessions = new Map<string, {
+    player: string, subject: string, login: string, display: string,
+    token: string, expires: number, checked: number
+  }>()
+  constructor(ctx: DurableObjectState, api: Twitch, key: string) {
+    this.#ctx = ctx
+    this.#api = api
+    this.#key = crypto.subtle.importKey('raw', encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS links(subject TEXT PRIMARY KEY, player TEXT UNIQUE);
+      CREATE TABLE IF NOT EXISTS challenges(state TEXT PRIMARY KEY, binding TEXT, expires INTEGER);
+    `)
+    for (const ws of ctx.getWebSockets()) {
+      if (ctx.getTags(ws).some(tag => tag.startsWith('tw-'))) ws.close(4001, 'Sign in again')
+    }
+  }
+
+  async #subject(id: string) {
+    return base64(await crypto.subtle.sign('HMAC', await this.#key, encode(id)))
+  }
+
+  #end(player: string, unlink = false) {
+    for (const [k, s] of this.#sessions) if (s.player === player) this.#sessions.delete(k)
+    for (const socket of this.#ctx.getWebSockets(player)) socket.close(4001, 'Signed out')
+    if (unlink) this.#ctx.storage.transactionSync(() => {
+      this.#ctx.storage.sql.exec('DELETE FROM participants WHERE id=?', player)
+      this.#ctx.storage.sql.exec('DELETE FROM links WHERE player=?', player)
+    })
+  }
+
+  async route(req: Request) {
+    const url = new URL(req.url)
+    const sql = this.#ctx.storage.sql
+    if (url.pathname === '/oauth/start' && req.method === 'GET') {
+      if (req.headers.get('sec-fetch-site') === 'cross-site') return reply({error:'Start locally'}, 403)
+      const state = crypto.randomUUID(), binding = crypto.randomUUID()
+      sql.exec('DELETE FROM challenges WHERE expires<=?', Date.now())
+      if (Number(sql.exec('SELECT count(*) AS n FROM challenges').one().n) >= 32)
+        return reply({error:'Too many attempts'}, 429)
+      sql.exec('INSERT INTO challenges VALUES(?,?,?)', state, await digest(binding), Date.now() + 5 * minute)
+      return new Response(null, { status: 302, headers: {
+        Location: this.#api.authorize(state), 'Cache-Control': 'no-store',
+        'Set-Cookie': 'trader_flow=' + binding + '; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=300'
+      } })
+    }
+    if (url.pathname !== '/oauth/callback' || req.method !== 'GET') return reply({error:'Unknown route'}, 404)
+    const binding = req.headers.get('cookie')?.match(/(?:^|;\s*)trader_flow=([\w-]+)/)?.[1]
+    const state = url.searchParams.get('state')
+    if (!binding || !state) return reply({error:'Invalid login'}, 403)
+    const challenge = sql.exec('DELETE FROM challenges WHERE state=? AND binding=? AND expires>? RETURNING state',
+      state, await digest(binding), Date.now()).toArray()
+    const code = url.searchParams.get('code')
+    if (!challenge.length || !code || url.searchParams.has('error')) return reply({error:'Invalid login'}, 403)
+    try {
+      const { profile, token, expires } = await this.#api.exchange(code)
+      const subject = await this.#subject(profile.id)
+      const session = crypto.randomUUID()
+      const hash = await digest(session)
+      sql.exec('INSERT OR IGNORE INTO links VALUES(?,?)', subject, 'tw-' + crypto.randomUUID())
+      const player = String(sql.exec('SELECT player FROM links WHERE subject=?', subject).one().player)
+      this.#end(player)
+      const until = Math.min(expires, Date.now() + 50 * minute)
+      this.#sessions.set(hash, { player, subject, token, expires: until, checked: Date.now(),
+        login: profile.login, display: profile.display })
+      const response = reply({ session, expires: until, login: profile.login, display: profile.display })
+      response.headers.set('Set-Cookie', 'trader_flow=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0')
+      return response
+    } catch { return reply({error:'Twitch login failed'}, 502) }
+  }
+
+  async resolve(bearer: string) {
+    const hash = await digest(bearer)
+    const s = this.#sessions.get(hash)
+    if (!s) return
+    if (s.expires <= Date.now()) { this.#end(s.player); return }
+    if (Date.now() - s.checked >= 5 * minute) await this.#validate(hash)
+    return this.#sessions.get(hash)?.player
+  }
+
+  async #validate(hash: string) {
+    const s = this.#sessions.get(hash)
+    if (!s) return
+    try {
+      const subject = await this.#subject(await this.#api.validate(s.token))
+      if (this.#sessions.get(hash) !== s) return
+      if (subject !== s.subject) this.#end(s.player, true)
+      else s.checked = Date.now()
+    } catch (err) {
+      if (this.#sessions.get(hash) === s) this.#end(s.player, err instanceof Revoked)
+    }
+  }
+
+  async sweep() {
+    for (const [hash, s] of this.#sessions) {
+      if (s.expires <= Date.now()) this.#end(s.player)
+      else if (Date.now() - s.checked >= 5 * minute) await this.#validate(hash)
+    }
+  }
+
+  name(player: string) {
+    return [...this.#sessions.values()].find(s => s.player === player && s.expires > Date.now())?.login
+  }
+
+  async disconnect(player: string) {
+    const session = [...this.#sessions.values()].find(s => s.player === player)
+    this.#end(player, true)
+    if (session) await this.#api.revoke(session.token)
+  }
+}

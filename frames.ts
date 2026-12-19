@@ -1,5 +1,6 @@
 import { config, initial, price, tick, type Stock } from './market.ts'
 import { economy, type MarketStore } from './ledger.ts'
+import type { Channel } from './twitch.ts'
 
 export const interval = config.tickSeconds * 1000
 const minute = 60000
@@ -41,7 +42,7 @@ export class Frames implements MarketStore {
     this.#sql.exec('INSERT INTO frames(at,data) VALUES(?,?)', f.at, JSON.stringify(f))
   }
 
-  #update(now: number, trade?: Stock) {
+  #update(now: number, trade?: Stock, samples?: Record<string,Channel>) {
     const { frame: f } = this.latest()
     if (now < f.at) throw Error('Clock moved backwards')
     if (bar(now) !== bar(f.at)) {
@@ -54,7 +55,10 @@ export class Frames implements MarketStore {
     const random = crypto.getRandomValues(new Uint32Array(f.stocks.length))
     f.stocks = f.stocks.map((s, i) => {
       if (trade && s.ticker !== trade.ticker) return s
-      const next = trade ?? tick(s, random[i] / 2147483648 - 1)
+      const channel = samples?.[s.ticker]
+      // The pricing model reserves zero for offline. Keep the actual count in the feed.
+      const viewers = channel ? (channel.live ? Math.max(1, channel.viewers) : 0) : undefined
+      const next = trade ?? tick(s, random[i] / 2147483648 - 1, viewers)
       const c = f.candles[i]
       c.close = price(next)
       c.high = Math.max(c.high, c.close)
@@ -68,7 +72,7 @@ export class Frames implements MarketStore {
   }
 
   mark(s: Stock, now: number) { this.#update(now, s) }
-  advance(now: number) { this.#update(now) }
+  advance(now: number, samples?: Record<string,Channel>) { this.#update(now, undefined, samples) }
 
   history(ticker: string) {
     const { frame } = this.latest()

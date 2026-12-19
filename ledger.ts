@@ -247,7 +247,7 @@ export class Ledger {
   }
 
   // Trusted eligibility samples for one account, shared across playback tabs.
-  heartbeat(id: string, request: string, livePlaying: boolean) {
+  heartbeat(id: string, request: string, livePlaying: boolean, continuous = true) {
     if (typeof livePlaying !== 'boolean') throw Error('Invalid playback')
     return this.#apply(id, request, 'view', String(livePlaying), (a, now) => {
       const r = this.#rules
@@ -258,7 +258,7 @@ export class Ledger {
         a.earned = 0
       }
       const elapsed = a.lastLive === null ? 0 : now - Math.max(a.lastLive, cappedYesterday ? today * day : 0)
-      if (livePlaying && a.lastLive !== null && now - a.lastLive <= r.maxGapMs)
+      if (continuous && livePlaying && a.lastLive !== null && now - a.lastLive <= r.maxGapMs)
         a.progress = safe(a.progress + elapsed)
       a.lastLive = livePlaying ? now : null
       const amount = Math.min(Math.floor(a.progress / r.rewardMs) * r.rewardCents, r.capCents - a.earned)

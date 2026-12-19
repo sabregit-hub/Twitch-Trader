@@ -1,7 +1,10 @@
 import { Frames, interval } from './frames.ts'
 import { Ledger, type Store, type Order } from './ledger.ts'
+import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.ts'
+import { Identity } from './identity.ts'
+import { initial } from './market.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean }
+type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 const fail = (status: number, error: string) => json({ error }, status)
@@ -14,9 +17,12 @@ export default {
     const protocol = req.headers.get('Sec-WebSocket-Protocol')
     const token = auth?.startsWith('Bearer ') ? auth.slice(7) : protocol?.match(/^market,\s*([\w-]+)$/)?.[1]
     const id = Object.entries(env.USERS).find(([, secret]) => secret === token)?.[0]
-    if (!id) return fail(401, 'Unauthorised')
+    if (!id && (!env.TWITCH || (!token && !url.pathname.startsWith('/oauth/')))) return fail(401, 'Unauthorised')
     const forwarded = new Request(req)
-    forwarded.headers.set('x-player', id)
+    forwarded.headers.delete('x-player')
+    forwarded.headers.delete('x-session')
+    if (id) forwarded.headers.set('x-player', id)
+    else if (token) forwarded.headers.set('x-session', token)
     forwarded.headers.delete('Authorization')
     if (protocol) forwarded.headers.set('Sec-WebSocket-Protocol', 'market')
     return env.MARKET.get(env.MARKET.idFromName('shared')).fetch(forwarded)
@@ -55,6 +61,11 @@ export class Market {
   env: Env
   frames: Frames
   ledger: Ledger
+  identity?: Identity
+  provider?: Twitch
+  audience?: Audience
+  viewing = new Map<string, { channel: string, seconds: number, at: number }>()
+  live = new Map<string, { at: number, live: boolean }>()
   limits = new Map<string, { until: number, count: number }>()
   requests = 0
   reportedAt = Date.now()
@@ -64,16 +75,34 @@ export class Market {
     this.frames = new Frames(ctx.storage.sql, Date.now())
     this.ledger = new Ledger(adapter(ctx.storage), Date.now, undefined, this.frames)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
+    if (env.TWITCH) {
+      this.provider = new Twitch(env.TWITCH)
+      this.identity = new Identity(ctx, this.provider, env.TWITCH.secret)
+      const listings = env.TWITCH.listings
+      if (listings) {
+        const symbols = new Set(initial().map(s => s.ticker))
+        if (!Object.keys(listings).length || Object.keys(listings).some(k => !symbols.has(k)))
+          throw Error('Invalid ticker mapping')
+        this.audience = new Audience(this.provider, listings)
+      }
+    }
     ctx.blockConcurrencyWhile(async () => {
       if (!env.PAUSED && await ctx.storage.getAlarm() === null)
         await ctx.storage.setAlarm(Date.now() + interval)
     })
   }
 
+  snapshot() {
+    const state = this.frames.snapshot(this.env.PAUSED)
+    const channels = this.audience?.current
+    if (this.audience && !channels && !this.env.PAUSED) state.status = 'stale'
+    return { ...state, channels }
+  }
+
   broadcast() {
     const sockets = this.ctx.getWebSockets()
     if (!sockets.length) return
-    const data = JSON.stringify(this.frames.snapshot(this.env.PAUSED))
+    const data = JSON.stringify(this.snapshot())
     for (const socket of sockets) {
       try { socket.send(data) } catch { socket.close(1011, 'Reconnect') }
     }
@@ -83,8 +112,11 @@ export class Market {
     if (this.env.PAUSED) return
     const now = Date.now()
     await this.ctx.storage.setAlarm(now + interval)
-    this.ctx.storage.transactionSync(() => this.frames.advance(Date.now()))
+    const samples = await this.audience?.refresh()
+    if (!this.audience || this.audience.current)
+      this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples))
     this.broadcast()
+    await this.identity?.sweep()
     if (now - this.reportedAt >= 60000) {
       console.log('Market usage', { elapsedMs: now - this.reportedAt, requests: this.requests,
         sockets: this.ctx.getWebSockets().length, bytes: this.ctx.storage.sql.databaseSize })
@@ -97,11 +129,49 @@ export class Market {
   webSocketClose(ws: WebSocket) { ws.close(1000) }
   webSocketError(ws: WebSocket) { ws.close(1011) }
 
+  async observe(id: string, session: string, body: Record<string,unknown>) {
+    if (typeof body.request !== 'string' || !/^[\w-]{1,100}$/.test(body.request))
+      return fail(400, 'Invalid request')
+    const input = playback(body)
+    let playing = false
+    if (input) {
+      const listed = Object.entries(this.env.TWITCH?.listings ?? {}).find(([,v]) => v === input.channel)
+      if (listed) playing = this.audience?.current?.[listed[0]]?.live === true
+      else {
+        const now = Date.now()
+        for (const [key, value] of this.live) if (now - value.at >= period) this.live.delete(key)
+        if (!this.live.has(input.channel)) {
+          if (this.live.size >= 100) return fail(429, 'Channel limit')
+          this.live.set(input.channel, { at: now, live: false })
+          try {
+            const streams = await this.provider!.streams([input.channel])
+            this.live.set(input.channel, { at: now, live: streams.has(input.channel) })
+          } catch { return fail(503, 'Live status unavailable') }
+        }
+        playing = this.live.get(input.channel)?.live === true
+      }
+    }
+    if (await this.identity?.resolve(session) !== id) return fail(401, 'Unauthorised')
+    const last = this.viewing.get(id)
+    const now = Date.now()
+    const delta = input && last?.channel === input.channel ? (input.seconds - last.seconds) * 1000 : 0
+    const elapsed = last ? now - last.at : 0
+    const advancing = elapsed > 0 && delta >= elapsed * 0.8 && delta <= elapsed + 5000
+    const receipt = this.ledger.heartbeat(id, body.request, playing && !!input, advancing)
+    if (receipt.at === now) {
+      if (playing && input) this.viewing.set(id, { ...input, at: now })
+      else this.viewing.delete(id)
+    }
+    return json(receipt)
+  }
+
   rankings() {
     const entries = this.ctx.storage.sql.exec('SELECT id FROM participants ORDER BY id').toArray()
-      .map(({ id }) => {
+      .flatMap(({ id }) => {
+        const name = String(id).startsWith('tw-') ? this.identity?.name(String(id)) : id
+        if (!name || (name !== id && !this.env.TWITCH?.publicNames)) return []
         const p = this.ledger.portfolio(String(id))
-        return { id, equity: p.equity, allTime: p.allTime, daily: p.daily }
+        return [{ id: name, equity: p.equity, allTime: p.allTime, daily: p.daily }]
       })
     const rank = (key: 'equity' | 'allTime') => [...entries]
       .sort((a, b) => b[key] - a[key]).map((p, i) => ({ ...p, rank: i + 1 }))
@@ -110,9 +180,12 @@ export class Market {
 
   async fetch(req: Request) {
     this.requests++
-    const id = req.headers.get('x-player')!
-    const now = Date.now()
     const url = new URL(req.url)
+    if (this.identity && url.pathname.startsWith('/oauth/')) return this.identity.route(req)
+    const session = req.headers.get('x-session')
+    const id = req.headers.get('x-player') ?? (session && await this.identity?.resolve(session))
+    if (!id) return fail(401, 'Unauthorised')
+    const now = Date.now()
     const sql = this.ctx.storage.sql
     let limit = this.limits.get(id)
     if (!limit || limit.until <= now) {
@@ -125,7 +198,7 @@ export class Market {
       if (full) return fail(503, 'Storage limit')
       this.ledger.create(id)
     }
-    const snapshot = () => this.frames.snapshot(this.env.PAUSED)
+    const snapshot = () => this.snapshot()
     try {
       if (req.method === 'GET') {
         switch (url.pathname) {
@@ -150,12 +223,21 @@ export class Market {
         }
       }
       if (req.method !== 'POST') return fail(405, 'Method')
+      if (url.pathname === '/disconnect' && session && this.identity) {
+        this.viewing.delete(id)
+        await this.identity.disconnect(id)
+        return json({ disconnected: true })
+      }
       if (full) return fail(503, 'Storage limit')
       if (!req.headers.has('content-length') || Number(req.headers.get('content-length')) > 2048)
         return fail(413, 'Body limit')
       const body = await req.json<Record<string, unknown>>()
       if (!body || typeof body !== 'object') return fail(400, 'Invalid body')
+      if (session && await this.identity?.resolve(session) !== id) return fail(401, 'Unauthorised')
+      if (url.pathname === '/playback' && session && this.env.TWITCH?.rewards)
+        return await this.observe(id, session, body)
       if (url.pathname === '/participation') {
+        if (session && body.enabled && !this.env.TWITCH?.publicNames) return fail(403, 'Public names disabled')
         if (typeof body.enabled !== 'boolean') return fail(400, 'Expected boolean')
         sql.exec(body.enabled ? 'INSERT OR IGNORE INTO participants VALUES(?)' : 'DELETE FROM participants WHERE id=?', id)
         return json({ enabled: body.enabled })
