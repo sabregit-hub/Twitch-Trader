@@ -1,9 +1,9 @@
 # Twitch Trader — Private Beta | Chrome Web Store draft
 
 ## Owner checklist
-1. Sign in at https://chrome.google.com/webstore/devconsole with the Google account that should own this item. Register if necessary, enable two-step verification, verify the contact email and complete publisher/trader declarations accurately. Do not share login details. Check publisher-wide trusted testers before adding anyone.
-2. Add a new item and upload ONLY store/Upload.zip. Save as draft. Do not submit, publish or distribute this file for sideloading. Record the 32-letter item ID. Do not use the local unpacked ID.
-3. In the Twitch app add https://ITEM_ID.chromiumapp.org/twitch with ITEM_ID replaced. Keep the existing redirect. The operator must explicitly allow the new extension origin in cloud.ts and worker.ts and bind its matching redirect through OAuth start and finish, including Durable Object handling. Test both IDs, wrong origins, uninvited users and reconnects. Never allow arbitrary extension origins.
+1. Developer registration and publisher declaration completed. Keep account access private.
+2. Existing draft nkiophgiipichpccejbjepknlfnebaej has package 0.7.2, English Games listing and artwork saved. Use the existing listing for updates. Never create a duplicate or upload the listing kit.
+3. Both callback URLs confirmed in Twitch. Test the signed store build before widening access. Keep the existing unpacked callback.
 4. Approve the privacy text, fill its placeholders and host at a public HTTPS address without login. Confirm Twitch branding, profile use, data storage and sharing rights before review. Establish and test deletion across active and archived rounds. Confirm tester terms and contact details.
 5. Set distribution to Private, trusted testers only. Review the actual eligible Google accounts and territories. Limit initially to owner plus one concurrent tester. Separately verify each Twitch login via Helix and allowlist permanent IDs. Avoid changing the ledger. Do not broaden access for reviewers.
 6. Provide a working, approved review method in Test instructions. Confirm a dedicated authorised review identity or prepare a separate review sandbox before submitting. Never provide the owner's credentials or app secrets. Request deferred publishing if available. Verify installation from the store before inviting more testers.

@@ -444,3 +444,42 @@ test('active Helix refresh uses one shared ten-second stream poll and caches pro
   assert.equal(profiles,1)
   assert.equal(polls,3)
 })
+
+test('store redirects, origin binding and concurrent beta seats survive restart',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'beta-cap-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:4}))
+  const fixture=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),ids:['999'],
+    roster:Array.from({length:20},(_,i)=>'u'+(123+i))})
+  const script='globalThis.fixtureStart=1900000000000;globalThis.betaTest=true;\n'+providerScript(true)
+  const store='nkiophgiipichpccejbjepknlfnebaej'
+  let winner=''
+  for(const open of ['0','1','1']){
+    const server=start({fixture,open},dir,false,0,script)
+    try{
+      const base=await server.ready
+      const request=(id:string,path:string,body:string,mode='store')=>fetch(new URL('/oauth/extension/'+path,base),{
+        method:'POST',body,headers:{origin:'chrome-extension://'+id,'test-mode':mode}})
+      const begin=async(mode='store')=>{
+        const {state,binding,url}=await (await request(store,'start','',mode)).json()
+        assert.equal(new URL(url).searchParams.get('redirect_uri'),'https://'+store+'.chromiumapp.org/twitch')
+        return (code:string,id=store)=>request(id,'finish',new URLSearchParams({state,binding,code}).toString())
+      }
+      if(open==='0'){
+        assert.equal((await request(store+'x','start','')).status,403)
+        const finish=await begin()
+        assert.equal((await finish('test',extensionId)).status,403)
+        assert.equal((await finish('test')).status,403)
+        assert.deepEqual(await (await (await begin())('test')).json(),{error:'Invite required'})
+      }else if(!winner){
+        const a=await begin('seed99'),b=await begin()
+        const results=await Promise.all([a('test'),b('alternate')])
+        assert.deepEqual(results.map(r=>r.status).sort(),[200,403])
+        winner=results[0].ok?'test':'alternate'
+        assert.deepEqual(await results.find(r=>!r.ok)!.json(),{error:'Beta full'})
+      }else{
+        assert.equal((await (await begin())(winner)).status,200)
+        assert.equal((await (await begin())(winner==='test'?'alternate':'test')).status,403)
+      }
+    }finally{await server.dispose()}
+  }
+})

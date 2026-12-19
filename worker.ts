@@ -5,9 +5,9 @@ import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.
 import { Identity } from './identity.ts'
 import { initial } from './market.ts'
 import { channels } from './demo.ts'
-import { extensionId, callback } from './extension/config.ts'
+import { allowedExtension, callback } from './extension/config.ts'
 
-export type Env = { ROUND?:string,INVITES?:string[],BOTS?:boolean, MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
+export type Env = { ROUND?:string,INVITES?:string[],OPEN_BETA?:boolean,BOTS?:boolean, MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -18,7 +18,7 @@ export default {
     const url = new URL(req.url)
     if (!env.INVITES && url.hostname !== '127.0.0.1') return fail(403, 'Local only')
     if (url.pathname==='/extension-session' || url.pathname.startsWith('/oauth/extension/')) {
-      if (req.method!=='POST' || req.headers.get('origin')!=='chrome-extension://'+extensionId)
+      if (req.method!=='POST' || !allowedExtension(req.headers.get('origin'),!!env.INVITES))
         return fail(403,'Extension only')
       if (url.pathname==='/extension-session') {
         if (env.DEMO && !env.TWITCH) return json({player:'Luna',token:env.USERS.Luna})
@@ -128,7 +128,7 @@ export class Market {
         this.sql.exec('INSERT OR IGNORE INTO identity_key VALUES(1,?)',crypto.randomUUID())
         key=String(this.sql.exec('SELECT value FROM identity_key WHERE id=1').one().value)
       }
-      this.identity = new Identity(ctx, this.provider, key,env.INVITES)
+      this.identity = new Identity(ctx, this.provider, key,env.INVITES,env.OPEN_BETA)
       const listings = env.TWITCH.listings
       if (env.ROSTER) this.audience=new Audience(this.provider,{})
       else if (listings) {

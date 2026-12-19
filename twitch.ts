@@ -26,9 +26,9 @@ export class Twitch {
     this.#fetch = transport
   }
 
-  authorize(state: string) {
+  authorize(state: string, redirect=this.#cfg.redirect) {
     return issuer + 'authorize?' + new URLSearchParams({
-      client_id: this.#cfg.client, redirect_uri: this.#cfg.redirect,
+      client_id: this.#cfg.client, redirect_uri: redirect,
       response_type: 'code', scope: '', state
     })
   }
@@ -64,8 +64,8 @@ export class Twitch {
     return data.user_id
   }
 
-  async exchange(code: string) {
-    const grant = await this.#grant({ grant_type: 'authorization_code', code, redirect_uri: this.#cfg.redirect })
+  async exchange(code: string, redirect=this.#cfg.redirect) {
+    const grant = await this.#grant({ grant_type: 'authorization_code', code, redirect_uri: redirect })
     const id = await this.validate(grant.token)
     const [profile] = await this.users([id], grant.token)
     return { ...grant, profile }

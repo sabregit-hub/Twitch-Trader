@@ -1,3 +1,9 @@
+# Private beta — store OAuth and admission
+
+Google saved draft 0.7.2 (nkiophgiipichpccejbjepknlfnebaej), description, Games category, English, icon, three screenshots and promo. Twitch shows both exact redirects. Worker b8cf12b2 deployed invite-only. Checked both OAuth start URLs live, denied unknown origin and anonymous access. Strict checks and 51 tests passed including simulated exchange, origin mismatch, concurrent final seat and restart. OPEN_BETA is disabled. The limit of 100 linked humans per round is independent of two simultaneous beta sockets.
+
+Next task is to finalise privacy contact and retention/deletion, provider clearance and reviewer access before submission. Check signed extension login when available. Test sustained connection capacity and improve full-beta feedback before enabling wider registration. No public release.
+
 # Private Chrome Web Store preparation — 0.7.2 draft
 
 Owner session showed live audience changes and bot turnover. Exact per-tick attribution and sustained capacity remain unverified. Built store/Upload.zip with icons, no development key and a runtime OAuth redirect. Listing-kit.zip contains simulated screenshots, promo, privacy draft and submission instructions. Strict checks and both MV3 tests passed. Extracted store ZIP launched in Chrome for Testing and generated the correct test redirect. No dashboard upload, submission or deployment.

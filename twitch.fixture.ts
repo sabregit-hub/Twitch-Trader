@@ -5,7 +5,7 @@ export function providerScript(beta=false){return buildSync({ bundle:true, write
   stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
     ${beta?`
     import cloud, { BetaMarket as Live } from './cloud.ts'
-    const settings=env=>({MARKET:env.MARKET,PAUSE:'0',TEST_BOTS:'1',MARKET_ROUND:env.USERS.round,BETA_AUTH:env.USERS.fixture})
+    const settings=env=>({MARKET:env.MARKET,PAUSE:'0',TEST_BOTS:'1',OPEN_BETA:env.USERS.open,MARKET_ROUND:env.USERS.round,BETA_AUTH:env.USERS.fixture})
     class Base extends Live {constructor(ctx,env){super(ctx,settings(env))}}
     export default {fetch(req,env){return cloud.fetch(new Request(req.url.replace('http:','https:'),req),settings(env))}}
     `:`
@@ -19,14 +19,15 @@ export function providerScript(beta=false){return buildSync({ bundle:true, write
       const data = value => Response.json(value)
       if (url.origin === 'https://id.twitch.tv') {
         if (url.pathname === '/oauth2/token') {
+          if(mode==='store' && init.body.get('code') && init.body.get('redirect_uri')!=='https://nkiophgiipichpccejbjepknlfnebaej.chromiumapp.org/twitch')return new Response(null,{status:400})
           if(globalThis.overlap) await new Promise(resolve=>setTimeout(resolve,75))
           if (init.body.get('client_secret') !== (globalThis.betaTest?'s'.repeat(30):'fixture-secret')) return new Response(null,{status:400})
-          return data({access_token:'provider-token',expires_in:3600})
+          return data({access_token:init.body.get('code')==='alternate'?'other-token':'provider-token',expires_in:3600})
         }
         if (url.pathname === '/oauth2/revoke') return data({})
         if (url.pathname === '/oauth2/validate') {
           if (mode === 'revoked') return new Response(null,{status:401})
-          return data({user_id:'777',login:'tester',client_id:mode==='wrong'?'other':globalThis.betaTest?'c'.repeat(30):'test-client',
+          return data({user_id:new Headers(init.headers).get('Authorization')==='OAuth other-token'?'778':'777',login:'tester',client_id:mode==='wrong'?'other':globalThis.betaTest?'c'.repeat(30):'test-client',
             scopes:mode==='extra'?['user:read:email']:[],expires_in:3600})
         }
       }
@@ -50,6 +51,7 @@ export function providerScript(beta=false){return buildSync({ bundle:true, write
       async fetch(req) {
         now += Number(req.headers.get('test-ms'))
         mode = req.headers.get('test-mode') || ''
+        if(mode==='seed99')this.ctx.storage.sql.exec("WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<99) INSERT INTO links SELECT 'seed'||n,'tw-seed'||n FROM ids")
         if(globalThis.overlap && req.url==='https://internal.invalid/check-feed'){
           const scheduled=this.alarm()
           const check=await super.fetch(req)

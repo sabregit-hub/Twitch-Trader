@@ -136,3 +136,8 @@ Reload beta-extension and refresh Twitch. Enable Quick Buy to execute a preset i
 
 Market cap uses a fixed illustrative supply of one million shares. Hourly turnover counts each fill once across accounts, with simulated volume identified separately. ATH starts from retained candles on upgrade and persists within the market round. Buyer photos use available Twitch profiles for your own and publicly participating accounts. Missing photos use fallback markers. Under Callouts, a position worth strictly over 1,000 TB on liquidation permits a 160-character post per stock every five minutes.
 Run npm run build:store to rebuild store/Upload.zip for the private Chrome Web Store draft. Only upload that ZIP. See store/Submission.md for listing materials and OAuth setup. The assigned item ID needs backend and Twitch registration before review.
+
+### Hosted registration
+The registered store ID is nkiophgiipichpccejbjepknlfnebaej. Keep both exact Twitch callbacks registered. Each sign-in is bound to its originating build. A deployment may require another sign-in.
+
+The hosted Worker defaults to the verified invite list. Only OPEN_BETA=1 opts into first-come admission. Leave it unset until launch approval. Up to 100 linked Twitch accounts per MARKET_ROUND, including existing accounts, can be admitted. Bots do not consume seats. Unlinking frees the link. Closing open registration restores invite-only login. The two concurrent beta connections are independent of this count. Before opening, validate sustained capacity, provide a clear full-capacity message in the next store build, and resolve privacy and provider gates.
