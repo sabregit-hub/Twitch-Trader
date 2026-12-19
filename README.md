@@ -4,7 +4,18 @@ An unofficial multiplayer trading game planned for Twitch viewers on Chrome. All
 
 ## Getting started
 
-Phase 5 runs a four-tab trading interface with fictional streamers and local multiplayer. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
+Phase 6 provides a local Chrome Manifest V3 extension and a four-tab trading interface. See [PROGRESS.md](PROGRESS.md) for results and open issues, [PROJECT_SPEC.md](PROJECT_SPEC.md) for V1 and [AGENTS.md](AGENTS.md) for development conventions.
+
+## Load the Chrome extension
+
+1. Keep the local backend running at http://127.0.0.1:8787. If stopped, run `npm start` from the repository after installing dependencies.
+2. Open `chrome://extensions` in Chrome and turn on Developer mode. Choose **Load unpacked** and select the **chrome-extension** directory containing manifest.json. If using Twitch-Trader.zip, extract it first.
+3. Reload existing Twitch tabs. Click the line graph on the top navigation bar or hover over a stream and click it beside the player controls. A listed channel opens its Trade view. Other pages open Market.
+4. Drag the title bar, resize from the lower right and use the title bar buttons to minimise, restore or close. The browser saves the last size and position.
+
+This is a development build. It needs the local server and does not use a hosted service. The default extension uses Luna's simulated account. The SIM badge means viewer counts and prices are simulated even when streamer names are real. No real viewing rewards or Twitch login are active by default.
+
+## Development
 
 Use Node.js 24.21 and npm from this directory. The first install downloads development dependencies. No cloud account, deployment or paid service is required.
 
@@ -13,10 +24,17 @@ npm ci
 npm run check
 npm test
 npm run test:ui
+npm run build:extension
 npm start
 ```
 
-The browser test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER to chrome to use installed Chrome instead. Browser tests use temporary databases. The normal preview stores persistent local data in .local/preview.
+The UI test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER to chrome to use installed Chrome instead. For the extension test, stop the preview to free port 8787, run `npx playwright-core install chromium --no-shell` once and run `npm run test:extension`. The test uses a disposable Chrome for Testing profile, an intercepted Twitch fixture and a temporary database. Rebuild after code changes and reload the extension. Packaging uses Windows tar.exe or zip on other systems.
+
+## Streamer selection
+
+The [TwitchTracker ranking](https://twitchtracker.com/channels/ranking/english/personality) covers 30 days. Its [public API](https://twitchtracker.com/api) exposes individual channel summaries. The backend selects the 20 best overall ranks among the English-language candidates in roster.ts, including offline channels. It cannot guarantee the exact full-site top 20. Ranks are refreshed daily. A failure keeps the previous roster. Run `npm run refresh:roster` before starting for a manual refresh. The ranked preview persists in .local/preview-ranked. Set FICTIONAL_ONLY=1 for the offline fictional fixture with no ranking requests.
+
+In Twitch extension mode Helix resolves logins to user IDs and refreshes live data every minute. Those IDs identify stocks across rank changes. Ranked simulation uses logins. Dropped positions remain available to sell from Portfolio. Never reuse a rank as the key to a holding.
 
 ## Local multiplayer
 
@@ -32,7 +50,7 @@ Send `Authorization: Bearer <token>` for HTTP. Example PowerShell session in ano
 $base = 'http://127.0.0.1:8787'
 $headers = @{ Authorization = 'Bearer ' + (Read-Host 'Local token') }
 Invoke-RestMethod "$base/market" -Headers $headers
-$payload = @{ request = [guid]::NewGuid().ToString(); order = @{ ticker = 'MINTARC'; side = 'buy'; tbCents = 1000 } } | ConvertTo-Json
+$payload = @{ request = [guid]::NewGuid().ToString(); order = @{ ticker = 'XQC'; side = 'buy'; tbCents = 1000 } } | ConvertTo-Json
 Invoke-RestMethod "$base/trade" -Headers $headers -Method Post -ContentType application/json -Body $payload
 Invoke-RestMethod "$base/portfolio" -Headers $headers
 ```
@@ -43,7 +61,9 @@ Invoke-RestMethod "$base/portfolio" -Headers $headers
 
 ## Optional Twitch integration
 
-The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. The preview interface is disabled in Twitch mode. No extension is included.
+The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. The standalone preview is disabled in Twitch mode.
+
+For the optional extension OAuth path use TWITCH_ENABLED=1 and TWITCH_EXTENSION=1 with server-only TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET. Register `https://cbgjdmjgokagefbcbnlmpjiapelbokib.chromiumapp.org/twitch` as the exact redirect. Leave TWITCH_LISTINGS unset for the ranked feed. Open the extension and select Connect Twitch Account. This setup needs an authorised app and live verification. Never put Twitch credentials in the package.
 
 For local OAuth testing with a registered confidential app, set TWITCH_ENABLED to 1 and supply TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET through the server process environment. Keep secrets out of the repository, browser and logs. The exact callback is `http://127.0.0.1:8787/oauth/callback`. Confirm Twitch accepts and registers this loopback URI before testing. Start with `npm start` and open `http://127.0.0.1:8787/oauth/start` in the same browser that will complete consent.
 
@@ -53,7 +73,7 @@ Additional settings are off by default. Review the open policy and deletion issu
 
 - TWITCH_LISTINGS accepts a JSON mapping of existing fictional tickers to distinct Twitch user ID strings. The server resolves names and live audiences once per minute. Unmapped stocks remain simulated. Market status stays stale until the first complete refresh.
 - TWITCH_PUBLIC_NAMES set to 1 permits the existing participation endpoint for signed-in players. Public rankings still require individual opt-in.
-- TWITCH_REWARDS set to 1 enables authenticated POST /playback. Provide a unique request ID and the fields returned by sampleVideo in twitch.ts every 60 seconds, independent of the market socket. Use the same ID on retries. This sampler requires an advancing live video with infinite duration. Browser event wiring and testing on Twitch remain for Phase 6.
+- TWITCH_REWARDS set to 1 enables authenticated POST /playback. With opt-in, the extension reports playback state once per minute for mapped channels independently of the market window. The sampler requires an advancing live video with infinite duration. Real viewing eligibility remains unverified.
 
 ## Standalone simulation
 

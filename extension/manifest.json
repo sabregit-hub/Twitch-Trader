@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Twitch Trader — Local",
+  "version": "0.6.0",
+  "description": "An unofficial, virtual TBuck market alongside Twitch. Requires the local development server.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu9HbaOpN83mvNRWNVLS4/VsPPbx1kMg7HH5BrCIo8rmqq5Kyz7VZoxZ6aIxSGlKdoa5aYItMfAkDvdi4J02aSFM/daOz4wfLYt+xJh2HyR2BqpKt7GZ/pBZkr7ilLaiULNpqZVQjOk73S1b2aI0z9uMez1rQOhvFPhL0Yyh0ybm8ajhdYQZmrUWgoR/PC6poC/Z9z61M/CoOglFYFSg6fpNWU04ZncZJfKfI1tl7CjxWYd4GbCVtoxyUJTRlrn9U2bEjlUkwbF/qTfYohkasybSnrVcKqlZIGeYOJJFqhIM9Nz4Ses0226r8RSs5KJoy4kOCsZH//ngp/6ulWNW0owIDAQAB",
+  "permissions": ["storage","identity"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker":"background.js"},
+  "content_scripts": [{
+    "matches":["https://www.twitch.tv/*","https://twitch.tv/*"],
+    "js":["content.js"],
+    "run_at":"document_idle"
+  }],
+  "web_accessible_resources":[{"resources":["index.html"],"matches":["https://www.twitch.tv/*","https://twitch.tv/*"]}],
+  "content_security_policy":{"extension_pages":"script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:8787 ws://127.0.0.1:8787; base-uri 'none'"}
+}

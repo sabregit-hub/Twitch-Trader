@@ -6,7 +6,14 @@ import { channels } from './demo.ts'
 export const interval = config.tickSeconds * 1000
 const minute = 60000
 type Candle = { open: number, high: number, low: number, close: number, volume: number }
-type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[] }
+type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[], listed?:string[] }
+function packed(stocks:Stock[],candles:Candle[]) {
+  return JSON.stringify(Object.fromEntries(stocks.map((s,i)=>[s.ticker,candles[i]])))
+}
+function unpack(data:string,ticker:string,index:number):Candle|undefined {
+  const stored=JSON.parse(data)
+  return Array.isArray(stored)?stored[index]:stored[ticker]
+}
 const bar = (at: number) => Math.floor(at / minute) * minute
 function open(s: Stock): Candle {
   const p = price(s)
@@ -17,13 +24,13 @@ function open(s: Stock): Candle {
 // ledger transaction. Always read from SQLite so rollbacks cannot leak prices.
 export class Frames implements MarketStore {
   #sql: SqlStorage
-  constructor(sql: SqlStorage, now: number, demo = false) {
+  constructor(sql: SqlStorage, now: number, demo = false, roster?:string[]) {
     this.#sql = sql
     sql.exec('CREATE TABLE IF NOT EXISTS frames(seq INTEGER PRIMARY KEY, at INTEGER, data TEXT)')
     sql.exec('CREATE INDEX IF NOT EXISTS by_time ON frames(at,seq)')
     sql.exec('CREATE TABLE IF NOT EXISTS bars(at INTEGER PRIMARY KEY, data TEXT)')
     if (!sql.exec('SELECT 1 FROM frames LIMIT 1').toArray().length) {
-      const stocks = initial()
+      const stocks = roster ? (demo?initial().map((s,i)=>({...s,ticker:roster[i].toUpperCase()})):[]) : initial()
       if (demo) {
         // Warm up only the fictional preview using the same pricing model. No orders.
         const first = bar(now) - 120 * minute
@@ -41,10 +48,10 @@ export class Frames implements MarketStore {
               c.low = Math.min(c.close, c.low)
             })
           }
-          sql.exec('INSERT INTO bars VALUES(?,?)', at, JSON.stringify(candles))
+          sql.exec('INSERT INTO bars VALUES(?,?)', at, packed(stocks,candles))
         }
       }
-      this.#save({ at: now, lastTick: now, stocks, candles: stocks.map(open) })
+      this.#save({ at: now, lastTick: now, stocks, candles: stocks.map(open),listed:roster?stocks.map(s=>s.ticker):undefined })
     }
   }
 
@@ -67,11 +74,22 @@ export class Frames implements MarketStore {
     const { frame: f } = this.latest()
     if (now < f.at) throw Error('Clock moved backwards')
     if (bar(now) !== bar(f.at)) {
-      this.#sql.exec('INSERT INTO bars VALUES(?,?)', bar(f.at), JSON.stringify(f.candles))
+      this.#sql.exec('INSERT INTO bars VALUES(?,?)', bar(f.at), packed(f.stocks,f.candles))
       f.candles = f.stocks.map(open)
       // Preserve the last frame before the earliest possible personal reset.
       this.#sql.exec('DELETE FROM frames WHERE seq < (SELECT seq FROM frames WHERE at < ? ORDER BY at DESC,seq DESC LIMIT 1)', now - economy.cycleMs)
       this.#sql.exec('DELETE FROM bars WHERE at < ?', bar(now) - economy.cycleMs)
+    }
+    if(f.listed && samples) {
+      // Reorder by permanent ticker. Keep a sellable exit for any displaced holding.
+      const existing=new Map(f.stocks.map((s,i)=>[s.ticker,{s,c:f.candles[i]}]))
+      const templates=initial()
+      f.listed=Object.keys(samples)
+      const active=f.listed.map((ticker,i)=>existing.get(ticker)?.s??{
+        ...templates[i],ticker,normal:samples[ticker].viewers||templates[i].normal
+      })
+      f.stocks=[...active,...f.stocks.filter(s=>s.netShares>0&&!f.listed!.includes(s.ticker))]
+      f.candles=f.stocks.map(s=>existing.get(s.ticker)?.c??open(s))
     }
     const random = crypto.getRandomValues(new Uint32Array(f.stocks.length))
     f.stocks = f.stocks.map((s, i) => {
@@ -98,8 +116,11 @@ export class Frames implements MarketStore {
   trends() {
     const { frame } = this.latest()
     const rows = this.#sql.exec('SELECT at,data FROM bars WHERE at>=? ORDER BY at', bar(frame.at)-60*minute)
-      .toArray().map(r => JSON.parse(String(r.data)) as Candle[])
-    return Object.fromEntries(frame.stocks.map((s,i) => [s.ticker, rows.map(row => row[i].close)]))
+      .toArray().map(r => JSON.parse(String(r.data)))
+    return Object.fromEntries(frame.stocks.map((s,i) => [s.ticker, rows.flatMap(row=>{
+      const c=Array.isArray(row)?row[i]:row[s.ticker]
+      return c?[c.close]:[]
+    })]))
   }
 
   history(ticker: string) {
@@ -107,7 +128,10 @@ export class Frames implements MarketStore {
     const index = frame.stocks.findIndex(s => s.ticker === ticker)
     if (index < 0) throw Error('Unknown stock')
     const rows = this.#sql.exec('SELECT at,data FROM bars ORDER BY at DESC LIMIT 240').toArray()
-    return [...rows.reverse().map(r => ({ at: Number(r.at), ...JSON.parse(String(r.data))[index] })),
+    return [...rows.reverse().flatMap(r => {
+      const c=unpack(String(r.data),ticker,index)
+      return c?[{at:Number(r.at),...c}]:[]
+    }),
       { at: bar(frame.at), ...frame.candles[index] }]
   }
 
@@ -116,6 +140,7 @@ export class Frames implements MarketStore {
     const validUntil = f.lastTick + 3 * interval
     return { version, at: f.at, minute: bar(f.at), validUntil,
       status: paused ? 'paused' : Date.now() >= validUntil ? 'stale' : 'open',
-      stocks: f.stocks.map((s, i) => ({ ticker: s.ticker, price: price(s), candle: f.candles[i] })) }
+      stocks: f.stocks.map((s, i) => ({ ticker: s.ticker, price: price(s), candle: f.candles[i],
+        exitOnly:f.listed&&!f.listed.includes(s.ticker) })) }
   }
 }

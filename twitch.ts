@@ -77,11 +77,11 @@ export class Twitch {
     return this.#app.token
   }
 
-  async #batch(path: 'users' | 'streams', ids: string[], userToken?: string) {
-    check(ids.length && ids.length <= 100 && ids.every(validId) && new Set(ids).size === ids.length)
+  async #batch(path: 'users' | 'streams', ids: string[], userToken?: string, byLogin=false) {
+    check(ids.length && ids.length <= 100 && ids.every(byLogin?login:validId) && new Set(ids).size === ids.length)
     const params = new URLSearchParams()
     if (path === 'streams') params.set('first', '100')
-    for (const id of ids) params.append(path === 'users' ? 'id' : 'user_id', id)
+    for (const id of ids) params.append(byLogin?'login':path === 'users' ? 'id' : 'user_id', id)
     for (let attempt = 0; ; attempt++) {
       const token = userToken ?? await this.#appToken()
       try {
@@ -98,13 +98,13 @@ export class Twitch {
     }
   }
 
-  async users(ids: string[], userToken?: string): Promise<Profile[]> {
-    const rows = await this.#batch('users', ids, userToken)
+  async users(ids: string[], userToken?: string,byLogin=false): Promise<Profile[]> {
+    const rows = await this.#batch('users', ids, userToken,byLogin)
     check(rows.length === ids.length)
     return ids.map(id => {
-      const row = rows.find(r => r.id === id)
-      check(row && login(row.login) && typeof row.display_name === 'string' && row.display_name.length <= 100)
-      return { id, login: row.login, display: row.display_name }
+      const row = rows.find(r => (byLogin?r.login:r.id) === id)
+      check(row && validId(row.id) && login(row.login) && typeof row.display_name === 'string' && row.display_name.length <= 100)
+      return { id:row.id, login: row.login, display: row.display_name }
     })
   }
 
@@ -132,15 +132,15 @@ export class Audience {
     this.#entries = Object.entries(listings)
   }
   get current() { return Date.now() < this.#expires ? this.#channels : undefined }
-  async refresh() {
+  async refresh(roster?:string[]) {
     const now = Date.now()
     if (now < this.#next) return
     this.#next = now + period
-    const ids = this.#entries.map(([, id]) => id)
     try {
-      const profiles = await this.#api.users(ids)
+      const profiles = roster ? await this.#api.users(roster,undefined,true) : await this.#api.users(this.#entries.map(([,id])=>id))
+      const ids=profiles.map(p=>p.id)
       const live = await this.#api.streams(ids)
-      this.#channels = Object.fromEntries(profiles.map((p,i) => [this.#entries[i][0],
+      this.#channels = Object.fromEntries(profiles.map((p,i) => [roster?'T'+p.id:this.#entries[i][0],
         { ...p, live: live.has(p.id), viewers: live.get(p.id) ?? 0 }]))
       this.#expires = now + period * 2
       return this.#channels

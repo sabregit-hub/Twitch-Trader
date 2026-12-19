@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildSync } from 'esbuild'
 import { start } from './local.ts'
+import { callback,extensionId } from './extension/config.ts'
+import { rankings,fallback } from './roster.ts'
 import { Twitch, Audience, playback, sampleVideo, type TwitchConfig } from './twitch.ts'
 
 const cfg: TwitchConfig = { client: 'test-client', secret: 'fixture-secret',
@@ -97,11 +99,15 @@ const script = buildSync({ bundle:true, write:false, format:'esm', target:'es202
       }
       if (url.origin === 'https://api.twitch.tv') {
         if (url.pathname === '/helix/users') {
+          if(url.searchParams.has('login')) return data({data:url.searchParams.getAll('login').map(login=>({
+            id:login.slice(1),login,display_name:login
+          })).reverse()})
           const id = url.searchParams.get('id')
           return data({data:[{id:mode==='mismatch'?'999':id,login:mode==='rename'?'updated':'tester',display_name:'Tester'}]})
         }
         if (url.pathname === '/helix/streams') {
           if (mode === 'error') return new Response(null,{status:503})
+          if(!url.searchParams.getAll('user_id').includes('123')) return data({data:[],pagination:{}})
           return data({data:[{user_id:'123',type:'live',viewer_count:5000}],pagination:{}})
         }
       }
@@ -117,6 +123,68 @@ const script = buildSync({ bundle:true, write:false, format:'esm', target:'es202
     }
   ` }
 }).outputFiles[0].text
+
+test('ranking uses summary rank across offline and live candidates, rejects incomplete or rate-limited refreshes',async()=>{
+  const pool=[...fallback,'player21']
+  const provider:typeof fetch=async input=>{
+    const name=String(input).split('/').pop()!
+    return Response.json({rank:pool.length-pool.indexOf(name)})
+  }
+  const top=await rankings([...pool,pool[0]],provider)
+  assert.equal(top.length,20)
+  assert.equal(top[0].login,'player21')
+  assert.equal(top[19].login,pool[1])
+  await assert.rejects(rankings(['solo'],provider))
+  await assert.rejects(rankings(pool,async()=>new Response(null,{status:429})))
+})
+
+test('extension-bound sign-in, ID-based ranking changes, candle continuity and offline exits',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'ranked-'))
+  const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
+  const launch=(channels:string[],ms:number)=>start({},dir,false,0,
+    'globalThis.fixtureStart='+ms+';\n'+script,{client:cfg.client,secret:cfg.secret,redirect:callback},false,channels)
+  let server=launch(roster,1900000000000)
+  t.after(async()=>{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
+  let session=''
+  async function request(path:string,body?:string,headers:Record<string,string>={}) {
+    return fetch(new URL(path,await server.ready),{headers:{origin:'chrome-extension://'+extensionId,
+      authorization:'Bearer '+session,...headers},...(body===undefined?{}:{method:'POST',body})})
+  }
+  async function signIn() {
+    assert.equal((await request('/extension-session','',{origin:'https://www.twitch.tv'})).status,403)
+    assert.ok((await (await request('/extension-session','')).json()).oauth)
+    const {state,binding,url}=await (await request('/oauth/extension/start','')).json()
+    assert.equal(new URL(url).searchParams.get('redirect_uri'),callback)
+    const params=new URLSearchParams({state,binding,code:'test'}).toString()
+    const endpoint='/oauth/extension/finish'
+    assert.equal((await request(endpoint,params.replace(binding,'wrong'))).status,403)
+    const grant=await (await request(endpoint,params)).json()
+    assert.ok(grant.session)
+    assert.equal((await request(endpoint,params)).status,403)
+    session=grant.session
+    return (await request('/market',undefined,{'test-tick':'1'})).json()
+  }
+  const before=await signIn()
+  assert.equal(before.stocks[0].ticker,'T123')
+  assert.equal(before.channels.T123.live,true)
+  assert.equal(before.channels.T124.live,false)
+  const trade=(side:string,ticker:string,key:string)=>request('/trade',JSON.stringify({order:{ticker,side,shares:2},request:key}))
+  assert.equal((await trade('buy','T124','one')).status,200)
+  assert.equal((await trade('buy','T123','two')).status,200)
+  await server.dispose()
+  server=launch([...roster.slice(1).reverse(),'u999'],1900000060000)
+  const after=await signIn()
+  assert.equal(after.stocks.filter((s:{exitOnly:boolean})=>!s.exitOnly).length,20)
+  assert.equal(after.stocks.at(-1).ticker,'T123')
+  assert.equal(after.stocks.at(-1).exitOnly,true)
+  assert.equal((await (await request('/candles?ticker=T124')).json())[0].volume,2)
+  assert.equal((await (await request('/candles?ticker=T999')).json()).length,1)
+  assert.equal((await trade('buy','T123','blocked')).status,409)
+  assert.equal((await trade('sell','T123','exit')).status,200)
+  const p=await (await request('/portfolio')).json()
+  assert.equal(p.positions.length,1)
+  assert.equal(p.positions[0].ticker,'T124')
+})
 
 test('login-only configuration cannot publish names or claim viewing income', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'twitch-private-'))

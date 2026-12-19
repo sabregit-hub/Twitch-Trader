@@ -17,6 +17,8 @@ header{background:#12131b;border-bottom:1px solid var(--line)}
 .top,.heading,.panelTitle,.intervals,.line,footer{justify-content:space-between}
 .top{min-height:76px;gap:16px}
 .brand{gap:11px;font-weight:780;font-size:20px;letter-spacing:-.055em;white-space:nowrap}
+#sim{font-size:10px;color:#c6aaff;background:#36264f;padding:3px 5px;border-radius:4px;letter-spacing:.04em}
+#source:not(:empty){margin-top:4px}
 nav{align-self:stretch;gap:clamp(14px,2.4vw,34px)}
 nav button{height:100%;color:#a6a7ba;gap:8px;font-weight:550;position:relative}
 .icon,.search svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
@@ -236,7 +238,7 @@ td .name{text-transform:none}
 .terminal.expanded .plot{position:fixed;inset:0;z-index:6;background:var(--bg)}
 .expanded #canvas{height:calc(100dvh - 138px)}
 .expanded .activity{display:none}
-@media(max-width:1260px){
+@media(max-width:1330px){
   .terminal .heading{position:static;margin:5px 14px}.terminal .status{font-size:11px}
   #instrument{gap:12px;padding:0 10px}.tools{width:36px}
   #quick{left:8%;width:270px}
@@ -270,3 +272,8 @@ td .name{text-transform:none}
   #ohlc{font-size:10px}#ohlc span{font-size:9px}
   .ticket{padding-inline:16px}
 }
+
+dialog{max-width:min(430px,90%);padding:24px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:#f5f5fb}
+dialog::backdrop{background:#080910e6}
+dialog button{padding:11px 15px;background:#7940ec;font-weight:650;border-radius:8px}
+dialog [role=alert]{color:var(--red)}

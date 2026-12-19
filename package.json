@@ -5,12 +5,16 @@
   "scripts": {
     "test": "node --test market.test.ts economy.test.ts backend.test.ts twitch.test.ts",
     "start": "node local.ts",
-    "check": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --types @cloudflare/workers-types --lib es2024 worker.ts && tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module nodenext --types node local.ts backend.test.ts economy.test.ts market.test.ts twitch.test.ts ui.test.ts && npm run check:ui",
-    "check:ui": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --moduleResolution bundler --lib es2024,dom ui/app.ts",
-    "test:ui": "node --test ui.test.ts"
+    "check": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --types @cloudflare/workers-types --lib es2024 worker.ts && tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module nodenext --types node local.ts backend.test.ts economy.test.ts market.test.ts twitch.test.ts ui.test.ts extension.test.ts extension/build.ts && npm run check:ui",
+    "check:ui": "tsc --noEmit --allowImportingTsExtensions --strict --skipLibCheck --target es2024 --module esnext --moduleResolution bundler --lib es2024,dom,dom.iterable --types chrome ui/app.ts extension/content.ts extension/background.ts",
+    "test:ui": "node --test ui.test.ts",
+    "build:extension": "node extension/build.ts",
+    "test:extension": "npm run build:extension && node --test extension.test.ts",
+    "refresh:roster": "node update-roster.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261217.1",
+    "@types/chrome": "0.3.10",
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
     "miniflare": "5.20261216.0",

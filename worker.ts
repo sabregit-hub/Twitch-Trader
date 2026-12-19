@@ -4,8 +4,9 @@ import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.
 import { Identity } from './identity.ts'
 import { initial } from './market.ts'
 import { channels } from './demo.ts'
+import { extensionId, callback } from './extension/config.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig,
+type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, TWITCH?: TwitchConfig, ROSTER?:string[],
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -15,6 +16,18 @@ export default {
   fetch(req: Request, env: Env) {
     const url = new URL(req.url)
     if (url.hostname !== '127.0.0.1') return fail(403, 'Local only')
+    if (url.pathname==='/extension-session' || url.pathname.startsWith('/oauth/extension/')) {
+      if (req.method!=='POST' || req.headers.get('origin')!=='chrome-extension://'+extensionId)
+        return fail(403,'Extension only')
+      if (url.pathname==='/extension-session') {
+        if (env.DEMO && !env.TWITCH) return json({player:'Luna',token:env.USERS.Luna})
+        if (env.TWITCH?.redirect===callback)
+          return json({oauth:true,rewards:!!env.TWITCH.rewards,publicNames:!!env.TWITCH.publicNames})
+      }
+      if (env.TWITCH?.redirect!==callback) return fail(403,'Extension sign-in disabled')
+    }
+    if (env.TWITCH?.redirect===callback && ['/oauth/start','/oauth/callback'].includes(url.pathname))
+      return fail(403,'Use extension sign-in')
     if (env.DEMO && !env.TWITCH) {
       const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
         'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'" }
@@ -63,7 +76,7 @@ function adapter(storage: DurableObjectStorage): Store {
 function orderOf(input: unknown): Order {
   if (!input || typeof input !== 'object') throw Error('Invalid order')
   const { ticker, side, shares, budget, tbCents, lots } = input as Order
-  if (typeof ticker !== 'string' || !/^[A-Z]{1,16}$/.test(ticker) ||
+  if (typeof ticker !== 'string' || !/^[A-Z0-9_]{1,26}$/.test(ticker) ||
       (side !== 'buy' && side !== 'sell')) throw Error('Invalid order')
   if ([shares,budget,tbCents,lots].filter(n=>n!==undefined).length!==1) throw Error('Invalid order')
   if (tbCents!==undefined && Number.isSafeInteger(tbCents)) return {ticker,side,tbCents}
@@ -91,14 +104,15 @@ export class Market {
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx
     this.env = env
-    this.frames = ctx.storage.transactionSync(() => new Frames(ctx.storage.sql, Date.now(), !!env.DEMO))
+    this.frames = ctx.storage.transactionSync(() => new Frames(ctx.storage.sql, Date.now(), !!env.DEMO,env.ROSTER))
     this.ledger = new Ledger(adapter(ctx.storage), Date.now, undefined, this.frames)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
     if (env.TWITCH) {
       this.provider = new Twitch(env.TWITCH)
       this.identity = new Identity(ctx, this.provider, env.TWITCH.secret)
       const listings = env.TWITCH.listings
-      if (listings) {
+      if (env.ROSTER) this.audience=new Audience(this.provider,{})
+      else if (listings) {
         const symbols = new Set(initial().map(s => s.ticker))
         if (!Object.keys(listings).length || Object.keys(listings).some(k => !symbols.has(k)))
           throw Error('Invalid ticker mapping')
@@ -111,11 +125,17 @@ export class Market {
     })
   }
 
+  simulated(at:number) {
+    const stocks=initial()
+    if(this.env.ROSTER) return channels(stocks.map((s,i)=>({...s,ticker:this.env.ROSTER![i].toUpperCase()})),at)
+    return channels(stocks,at)
+  }
+
   snapshot() {
     const state = this.frames.snapshot(this.env.PAUSED)
-    const feed = this.env.DEMO ? channels(initial(), state.at) : this.audience?.current
+    const feed = this.env.DEMO ? this.simulated(state.at) : this.audience?.current
     if (this.audience && !feed && !this.env.PAUSED) state.status = 'stale'
-    return { ...state, channels:feed }
+    return { ...state, channels:feed,ranked:!!this.env.ROSTER,simulation:!!this.env.DEMO }
   }
 
   broadcast() {
@@ -132,7 +152,7 @@ export class Market {
     const now = Date.now()
     await this.ctx.storage.setAlarm(now + interval)
     const samples = this.env.DEMO && this.frames.latest().frame.at < Math.floor(now/60000)*60000
-      ? channels(initial(),now) : await this.audience?.refresh()
+      ? this.simulated(now) : await this.audience?.refresh(this.env.ROSTER)
     if (!this.audience || this.audience.current)
       this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples))
     this.broadcast()
@@ -287,6 +307,8 @@ export class Market {
       const order = orderOf(body.order)
       const current = snapshot()
       if (current.status !== 'open') return fail(503, current.status)
+      if(order.side==='buy' && current.stocks.some(s=>s.ticker===order.ticker&&s.exitOnly))
+        return fail(409,'No longer ranked. Sell only.')
       if (url.pathname === '/estimate') return json(this.ledger.estimate(order))
       if (typeof body.request !== 'string') return fail(400, 'Request ID required')
       const receipt = this.ledger.trade(id, body.request, order)

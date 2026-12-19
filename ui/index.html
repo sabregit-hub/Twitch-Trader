@@ -10,7 +10,7 @@
 </head>
 <body>
 <header><div class="wrap top">
-  <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#9364ff"/><path d="M7 24l8-9 5 5 9-10m-7 0h7v7" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Twitch Trader</div>
+  <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#9364ff"/><path d="M7 24l8-9 5 5 9-10m-7 0h7v7" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Twitch Trader<small id="sim" hidden>SIM</small></div>
   <nav aria-label="Trading"></nav>
   <div class="identity"><div><small>TBuck balance</small><b id="balance">—</b></div><span id="me"></span></div>
 </div></header>
@@ -20,7 +20,7 @@
   <section id="Market">
     <div id="movers"></div>
     <div class="panel">
-      <div class="panelTitle"><h2>Streamer stocks <span id="count"></span></h2>
+      <div class="panelTitle"><div><h2>Streamer stocks <span id="count"></span></h2><small id="source"></small></div>
         <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" aria-label="Search streamers" placeholder="Search streamers"></label>
       </div>
       <div class="marketRow labels"><span>Streamer</span><span>Status</span><span>Price</span><span>1h change</span><span>1h trend</span><span>Viewers</span><span></span></div>

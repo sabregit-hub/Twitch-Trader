@@ -1,3 +1,21 @@
+# Phase 6 complete — local Chrome package
+
+Built chrome-extension and Twitch-Trader.zip from the existing terminal. MV3 bundles the UI, chart library, font and licences locally. The isolated content script adds matching line graph buttons to Twitch navigation and player controls. One tab-bound extension frame supports channel selection, dragging, resizing, minimising, restoring and closing. It handles navigation, replaced controls and fullscreen container changes. Local storage retains geometry. Closing the frame releases its market socket.
+
+## Roster and identity
+
+Owner clarified that the 20 listings should follow a rolling 30-day English-language ranking, including offline personalities. [TwitchTracker](https://twitchtracker.com/channels/ranking/english/personality) prohibits scraping and its [API](https://twitchtracker.com/api) provides individual summaries. Daily refresh selects the 20 best summary ranks among the candidates in roster.ts. The API lookup succeeded and included caseoh_, zackrawrr, xqc, hasanabi and jynxzi. This approximation can omit people outside the pool. Simulated mode uses real logins with fictional viewers and prices. In optional Twitch mode Helix updates once per minute and stock keys follow verified IDs. Reordering preserves candles and holdings. Dropped holdings are sell-only until closed or relisted.
+
+The optional extension flow uses a fixed Chrome identity callback, single-use state, a separate binding and server-side code exchange. Only the game session is stored in extension session storage. Opt-in playback checks for mapped channels run independently of the market window. Live OAuth, real playback accounting, platform permissions and the Phase 4 retention issues remain unverified. No Twitch credentials, public deployment or paid infrastructure were used.
+
+## Verification
+
+All strict TypeScript checks, 36 regression tests, the two-player Edge workflow and the Chrome for Testing MV3 workflow passed. Local load covered 24 sockets and 72 orders in 481 ms, p95 179 ms. Tests included issuer and callback checks with simulated Twitch responses, rank changes, offline exits and keyed candle history.
+
+On a signed-out public xQc page, both icons independently opened the connected local simulation with xQc selected. The intercepted Chrome fixture covered homepage, directory, offline and live channel routing, replacement controls, no duplicates, a real local TBuck order, saved geometry, minimise/restore, close, theatre mode, fullscreen and uninterrupted generated video playback. Resizing initially lost pointer capture to the iframe and was fixed. Fullscreen and playback continuity have not been validated on live Twitch. No installation in the owner's normal browser profile.
+
+**Next task — Phase 7, not started.** Resolve the remaining live integration and provider clearance issues, then validate free-tier capacity and obtain explicit approval before any deployment.
+
 # Phase 5 complete — local trading interface
 
 Market, Trade, Portfolio and Leaderboard run in the local browser preview. The default server uses isolated Luna and Moss accounts, 20 simulated channels and two hours of simulated price history at first launch. Volume, recent trades and markers use actual local fills. No Twitch credentials, public deployment, paid services or browser extension involved.
@@ -11,8 +29,6 @@ Strict Worker, Node and browser TypeScript checks passed. All 34 regression test
 ## Limits and next task
 
 The preview uses local demo sessions only. The Phase 4 live verification, data permissions and coordinated trading issues below remain open. Browser testing used Edge on Windows. Twitch page behaviour, Chrome extension permissions, fullscreen and theatre mode remain untested.
-
-**Next task — Phase 6, not started.** Package the tested UI for Manifest V3 and verify isolated mounting and single-instance navigation against a local Twitch-like fixture. Keep real Twitch integration subject to the open platform checks.
 
 # Phase 4 — local implementation tested, live verification outstanding
 

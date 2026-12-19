@@ -9,7 +9,8 @@ export function channels(stocks: Stock[], now: number) {
     const phase = minute + i * 163
     const live = phase % 240 < 150
     const viewers = live ? Math.round(500 * (i + 1) * (1 + .34 * Math.sin(phase / 15) + .06 * Math.sin(phase / 2))) : 0
-    const info: Channel = {id:String(i+1),login:s.ticker.toLowerCase(),display:names[i],viewers,live}
+    const login=s.ticker.toLowerCase()
+    const info: Channel = {id:String(i+1),login,display:names[i]?.toLowerCase()===login?names[i]:login,viewers,live}
     return [s.ticker, info]
   }))
 }

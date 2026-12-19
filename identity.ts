@@ -46,26 +46,31 @@ export class Identity {
   async route(req: Request) {
     const url = new URL(req.url)
     const sql = this.#ctx.storage.sql
-    if (url.pathname === '/oauth/start' && req.method === 'GET') {
-      if (req.headers.get('sec-fetch-site') === 'cross-site') return reply({error:'Start locally'}, 403)
+    const extension = url.pathname.startsWith('/oauth/extension/') && req.method==='POST'
+    if ((url.pathname === '/oauth/start' && req.method === 'GET') || (extension && url.pathname==='/oauth/extension/start')) {
+      if (!extension && req.headers.get('sec-fetch-site') === 'cross-site') return reply({error:'Start locally'}, 403)
       const state = crypto.randomUUID(), binding = crypto.randomUUID()
       sql.exec('DELETE FROM challenges WHERE expires<=?', Date.now())
       if (Number(sql.exec('SELECT count(*) AS n FROM challenges').one().n) >= 32)
         return reply({error:'Too many attempts'}, 429)
       sql.exec('INSERT INTO challenges VALUES(?,?,?)', state, await digest(binding), Date.now() + 5 * minute)
+      if (extension) return reply({url:this.#api.authorize(state),binding,state})
       return new Response(null, { status: 302, headers: {
         Location: this.#api.authorize(state), 'Cache-Control': 'no-store',
         'Set-Cookie': 'trader_flow=' + binding + '; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=300'
       } })
     }
-    if (url.pathname !== '/oauth/callback' || req.method !== 'GET') return reply({error:'Unknown route'}, 404)
-    const binding = req.headers.get('cookie')?.match(/(?:^|;\s*)trader_flow=([\w-]+)/)?.[1]
-    const state = url.searchParams.get('state')
+    if (extension ? url.pathname!=='/oauth/extension/finish' : url.pathname !== '/oauth/callback' || req.method !== 'GET')
+      return reply({error:'Unknown route'}, 404)
+    if (extension && Number(req.headers.get('content-length')??Infinity)>2048) return reply({error:'Body limit'},413)
+    const params=extension?new URLSearchParams(await req.text()):url.searchParams
+    const binding = extension?params.get('binding'):req.headers.get('cookie')?.match(/(?:^|;\s*)trader_flow=([\w-]+)/)?.[1]
+    const state = params.get('state')
     if (!binding || !state) return reply({error:'Invalid login'}, 403)
     const challenge = sql.exec('DELETE FROM challenges WHERE state=? AND binding=? AND expires>? RETURNING state',
       state, await digest(binding), Date.now()).toArray()
-    const code = url.searchParams.get('code')
-    if (!challenge.length || !code || url.searchParams.has('error')) return reply({error:'Invalid login'}, 403)
+    const code = params.get('code')
+    if (!challenge.length || !code || params.has('error')) return reply({error:'Invalid login'}, 403)
     try {
       const { profile, token, expires } = await this.#api.exchange(code)
       const subject = await this.#subject(profile.id)
@@ -78,7 +83,7 @@ export class Identity {
       this.#sessions.set(hash, { player, subject, token, expires: until, checked: Date.now(),
         login: profile.login, display: profile.display })
       const response = reply({ session, expires: until, login: profile.login, display: profile.display })
-      response.headers.set('Set-Cookie', 'trader_flow=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0')
+      if (!extension) response.headers.set('Set-Cookie', 'trader_flow=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0')
       return response
     } catch { return reply({error:'Twitch login failed'}, 502) }
   }

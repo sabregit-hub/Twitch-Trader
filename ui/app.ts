@@ -1,12 +1,13 @@
 import { createChart, createSeriesMarkers, CandlestickSeries, PriceScaleMode, type UTCTimestamp } from 'lightweight-charts'
 import type { Ledger } from '../ledger.ts'
 import { lotsPerShare } from '../market.ts'
+import { embedded, origin, authorizeFrame, extensionSession, rememberChannels } from '../extension/session.ts'
 import { icon, avatar, spark } from './art.ts'
 
 type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number }
-type Stock = { ticker:string, price:number, candle:Omit<Candle,'at'> }
-type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],
-  channels:Record<string,{display:string,live:boolean,viewers:number}> }
+type Stock = { ticker:string, price:number, candle:Omit<Candle,'at'>,exitOnly?:boolean }
+type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],ranked:boolean,simulation:boolean,
+  channels:Record<string,{display:string,live:boolean,viewers:number,login:string,id:string}> }
 type Trade = ReturnType<Ledger['trade']>
 type Activity = { trades:Trade[], totals:{side:string,amount:number,shares:number}[] }
 type Ranking = { id:string, rank:number, equity:number, allTime:number, daily:number }
@@ -51,7 +52,7 @@ const markers = createSeriesMarkers(candles,[])
 
 class Rejected extends Error {}
 async function api<T>(path:string, data?:unknown, retry=true):Promise<T> {
-  const r = await fetch('/'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  const r = await fetch(origin+'/'+path,{redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
     signal:AbortSignal.timeout(7000),...(data?{method:'POST',body:JSON.stringify(data)}:{})})
   const result = await r.json()
   if (!r.ok) {
@@ -77,16 +78,18 @@ function status() {
     'Starts on first trade')
 }
 function info(s:Stock) {
-  const i = frame!.stocks.indexOf(s), channel = frame!.channels[s.ticker]
+  const i = frame!.stocks.indexOf(s), channel = frame!.channels[s.ticker]??{display:s.ticker,live:false,viewers:0}
   const points = [...(trends[s.ticker]??[]),s.price]
   const pct = (s.price/points[0]-1)*100
   const name = `<span class="name">${avatar(i)}<span><b>${escape(channel.display)}</b><small>${s.ticker}</small></span></span>`
-  const live = `<span class="live ${channel.live?'on':''}">${channel.live?'Live':'Offline'}</span>`
+  const live = `<span class="live ${channel.live?'on':''}">${s.exitOnly?'Sell only':!frame!.channels[s.ticker]?'Unavailable':channel.live?'Live':'Offline'}</span>`
   return {i,channel,points,pct,name,live}
 }
 function market() {
   if(!frame) return
-  const all = frame.stocks.map(s=>({s,...info(s)}))
+  $('#source').textContent=frame.ranked?'English pool · TwitchTracker 30-day ranks'+(frame.simulation?' · Simulated viewers':''):''
+  const all = frame.stocks.filter(s=>!s.exitOnly).map(s=>({s,...info(s)}))
+  if(!all.length) { html('stocks',empty('Waiting for verified channel data…'));html('movers','');return }
   const sorted = [...all].sort((a,b)=>b.pct-a.pct)
   html('movers',[sorted[0],sorted.at(-1)!].map(({s,points,pct,name},i)=>{
     const dir = i?'down':'up'
@@ -196,7 +199,7 @@ function trade() {
   const hi=hour.length?price(Math.max(...hour.map(c=>c.high))):'—'
   const lo=hour.length?price(Math.min(...hour.map(c=>c.low))):'—'
   html('instrument',name+live+'<b class="price">'+price(s.price)+'</b>'+stat('1h change',change(pct,true))+
-    stat('1h high',hi)+stat('1h low',lo)+stat('Viewers',frame!.channels[ticker].viewers.toLocaleString('en-US')))
+    stat('1h high',hi)+stat('1h low',lo)+stat('Viewers',frame!.channels[ticker]?.viewers.toLocaleString('en-US')??'—'))
   if(bars.length) {
     const current = {at:frame!.minute,...s.candle}
     if(bars.at(-1)!.at===current.at) bars[bars.length-1]=current
@@ -300,6 +303,7 @@ function select(group:string, label:string) {
 }
 function navigate(dest:string, stock?:string) {
   if(submitting || (pending && dest==='Trade' && stock && stock!==ticker)) return
+  if(dest==='Trade' && !frame?.stocks.length) return
   if(stock && stock!==ticker) {
     recentTrades=[]; mine=[]; markers.setMarkers([]); $('#ohlc').textContent=''; $('#flow').textContent=''
     ticker=stock; bars=[]; candles.setData([]); lastChart=''; amount.value='10'
@@ -312,7 +316,12 @@ function navigate(dest:string, stock?:string) {
   tabs.forEach(t=>$('#'+t).hidden=t!==tab)
   $('h1').textContent=tab==='Market'?'Market overview':tab
   select('nav',tab)
-  if(tab==='Trade') { trade(); quote(300) }
+  if(tab==='Trade') {
+    if(frame?.stocks.find(s=>s.ticker===ticker)?.exitOnly) {
+      sell=percentage=true; amount.value='100'; unit.textContent='% held'; select('#sides','Sell')
+    }
+    trade(); quote(300)
+  }
   if(tab==='Market') market()
   account()
   clearTimeout(refreshTimer)
@@ -372,22 +381,44 @@ join.onchange=async()=>{
   catch { join.checked=!join.checked; $('#error').textContent='Participation change failed.' }
   finally { join.disabled=false }
 }
+let requested:string|undefined
+function chooseChannel(slug:string) {
+  requested=slug
+  if(!frame) return
+  const selected=frame.stocks.find(s=>frame!.channels[s.ticker]?.login===slug)
+  if(slug && !selected && !Object.keys(frame.channels).length && frame.status==='stale') return
+  if(pending || submitting) return
+  requested=undefined
+  navigate(selected?'Trade':'Market',selected?.ticker)
+}
+async function demoSession() {
+  const r=await fetch('/demo-session'+location.search,{method:'POST',headers:{'x-preview':'1'}})
+  if(!r.ok) throw Error()
+  return r.json()
+}
 async function connect() {
   if(closed) return
   try {
-    const r=await fetch('/demo-session'+location.search,{method:'POST',headers:{'x-preview':'1'}})
-    if(!r.ok) throw Error()
-    const session=await r.json()
+    const session=await (embedded?extensionSession():demoSession())
     token=session.token; player=session.player
     html('me',avatar(player==='Luna'?19:2)+escape(player))
     if(closed) return
-    const ws=new WebSocket('ws://'+location.host+'/socket',['market',token])
+    const ws=new WebSocket(origin.replace(/^http/,'ws')+'/socket',['market',token])
     socket=ws
     ws.onmessage=e=>{
       if(ws!==socket) return
       const first=!linked
-      frame=JSON.parse(e.data)
+      frame=JSON.parse(e.data) as Snapshot
+      frame.channels??={}
+      $('.status span+span').textContent=frame.simulation?'Simulation':'Virtual market'
+      $('#sim').hidden=!(frame.ranked && frame.simulation)
+      if(frame.stocks.length && !frame.stocks.some(s=>s.ticker===ticker) && !submitting && !pending) {
+        ticker=frame.stocks[0].ticker
+        if(tab==='Trade') navigate('Market')
+      }
+      if(embedded) void rememberChannels(frame.channels)
       linked=true; reconnect=500; status()
+      if(requested!==undefined) { chooseChannel(requested); if(requested===undefined) return }
       if(first) { trendsAt=0; void refresh() }
       else {
         if(tab==='Trade') trade()
@@ -400,6 +431,7 @@ async function connect() {
 }
 function retry() {
   linked=false; status()
+  if(embedded) $('#error').textContent='Market disconnected. Check the local server on port 8787. Retrying…'
   clearTimeout(retryTimer)
   if(!closed) retryTimer=window.setTimeout(connect,reconnect)
   reconnect=Math.min(10000,reconnect*2)
@@ -407,7 +439,10 @@ function retry() {
 window.onpagehide=()=>{ closed=true; clearTimeout(retryTimer); socket?.close() }
 window.onpageshow=e=>{ if(e.persisted) {closed=false;connect()} }
 setInterval(status,1000)
-void connect()
+void authorizeFrame(chooseChannel).then(ok=>{
+  if(ok) void connect()
+  else document.body.textContent='Open Twitch Trader from the Twitch navigation or player.'
+})
 function presets() {
   const held=portfolio?.positions.find(p=>p.ticker===ticker)?.shares??0
   const options=(values:string[],side:string)=>values.map(label=>{
