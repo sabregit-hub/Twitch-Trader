@@ -1,3 +1,11 @@
+# Phase 7 — private live integration awaiting app credentials
+
+Start-Twitch.cmd collects the ID and masked secret for a single Windows session via standard input. The server checks Helix users and live status for 20 ranked channels before declaring readiness. The private launcher leaves public names and viewing rewards off. Loopback only. The preview was stopped to free port 8787.
+
+The actual workerd runtime rejected redirect mode error. Changed the provider transport to manual redirects with non-success rejection and explicit form encoding. Unauthenticated requests from workerd to Twitch validation and Helix users reached Twitch and returned the expected 401 responses. Type checks, 41 regression tests, Edge and both Chrome workflows passed. The second Chrome test used the packaged extension and real local server, with a simulated authorization popup and provider. Verified the Chrome redirect, sign-in, ranked selection and a TBuck purchase. Tested masked-input conversion and pipe formatting with dummy values. Real credentials, consent and live data remain unverified.
+
+**Next task.** Register the confidential app as described in README, start the private launcher, then verify consent, one-minute Helix updates, account recovery and disconnect with the owner. Provider data permissions, deletion and market integrity remain open before public beta.
+
 # Phase 7 in progress — local beta validation
 
 **Next task.** Resolve Twitch data retention, redistribution and identity deletion requirements, then verify live OAuth and Helix with owner-provided app credentials in a private environment. Keep the loopback restriction and simulated preview until those checks pass. Before hosting, address coordinated portfolio manipulation, verify Cloudflare Free account settings and obtain explicit deployment approval. No publication, paid plan, cloud resources or Phase 8 work.

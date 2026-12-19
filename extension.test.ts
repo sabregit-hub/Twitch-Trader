@@ -1,11 +1,14 @@
+import { script as twitchFixture } from './twitch.fixture.ts'
+declare const chrome:{identity:{getRedirectURL(path:string):string}}
+
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { resolve,join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { start } from './local.ts'
-import { extensionId } from './extension/config.ts'
+import { start, checkFeed } from './local.ts'
+import { extensionId, callback } from './extension/config.ts'
 import { fallback } from './roster.ts'
 
 const fixture=`<!doctype html><meta charset="UTF-8">
@@ -120,4 +123,44 @@ test('Chrome MV3 package on Twitch fixture: navigation, playback, window state, 
   await nav.click()
   await win.waitFor()
   await (await terminal()).locator('#Market').waitFor()
+})
+test('MV3 Twitch sign-in and ranked Helix feed with simulated provider', {timeout:30000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'trader-auth-'))
+  const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
+  const server=start({},join(dir,'db'),false,8787,'globalThis.fixtureStart='+Date.now()+';\n'+twitchFixture,
+    {client:'test-client',secret:'fixture-secret',redirect:callback},false,roster)
+  let close=async()=>{}
+  t.after(async()=>{await close();await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
+  assert.deepEqual(await checkFeed(server),{count:20,live:1})
+  const path=resolve('chrome-extension')
+  const browser=await chromium.launchPersistentContext(join(dir,'browser'),{
+    channel:'chromium',headless:true,args:['--disable-extensions-except='+path,'--load-extension='+path]
+  })
+  close=()=>browser.close()
+  const page=await browser.newPage()
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',e=>t.diagnostic(e.message))
+  await page.route('https://www.twitch.tv/**',r=>r.fulfill({contentType:'text/html',body:fixture}))
+  await page.goto('https://www.twitch.tv/u123')
+  await page.locator('[data-tt-entry=nav]').click()
+  const match=()=>page.frames().find(f=>f.url().startsWith('chrome-extension://'+extensionId))
+  const frame=match()??await page.waitForEvent('framenavigated',f=>f.url().startsWith('chrome-extension://'+extensionId))
+  const connect=frame.getByRole('button',{name:'Connect Twitch Account'})
+  await connect.waitFor()
+  assert.equal(await frame.evaluate(()=>chrome.identity.getRedirectURL('twitch')),callback)
+  // Only replace the interactive provider popup. The packaged frame, Worker and socket are real.
+  await frame.evaluate(()=>{
+    Object.defineProperty(chrome.identity,'launchWebAuthFlow',{value:async({url}:{url:string})=>{
+      const q=new URL(url).searchParams
+      if(q.get('client_id')!=='test-client'||q.get('scope')!=='') throw Error('Unexpected authorization request')
+      return q.get('redirect_uri')+'?code=mock&state='+q.get('state')
+    }})
+  })
+  await connect.click()
+  await frame.locator('#me').filter({hasText:'tester'}).waitFor()
+  await frame.locator('#instrument').filter({hasText:'u123'}).waitFor()
+  await frame.locator('#ohlc').filter({hasText:'T123'}).waitFor()
+  assert.equal(await frame.locator('#sim').isVisible(),false)
+  await frame.locator('#submit:enabled').click()
+  await frame.locator('#feedback').filter({hasText:'Bought'}).waitFor()
 })

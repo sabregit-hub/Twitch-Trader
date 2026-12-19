@@ -228,6 +228,14 @@ export class Market {
   }
 
   async fetch(req: Request) {
+    if(req.url==='https://internal.invalid/check-feed' && this.audience && this.env.ROSTER){
+      if(this.env.PAUSED) return fail(503,'Market is paused.')
+      await this.alarm()
+      const feed=this.audience.current
+      if(!feed) return fail(503,this.audience.failure??'Twitch feed unavailable.')
+      const channels=Object.values(feed)
+      return json({count:channels.length,live:channels.filter(c=>c.live).length})
+    }
     this.requests++
     const url = new URL(req.url)
     if (url.pathname!=='/disconnect' && this.constrained(req.method==='POST' && url.pathname!=='/estimate'))

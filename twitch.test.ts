@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { buildSync } from 'esbuild'
-import { start } from './local.ts'
+import { script } from './twitch.fixture.ts'
+import { start, checkFeed } from './local.ts'
 import { callback,extensionId } from './extension/config.ts'
 import { rankings,fallback } from './roster.ts'
 import { Twitch, Audience, playback, sampleVideo, type TwitchConfig } from './twitch.ts'
@@ -63,6 +63,19 @@ test('Helix discovery, app renewal, zero viewers, complete offline result and st
   await assert.rejects(api.streams(['123','123']))
 })
 
+test('token requests use form encoding and reject redirects without following them',async()=>{
+  let calls=0
+  const api=new Twitch(cfg,async(input,init)=>{
+    calls++
+    assert.equal(String(input),'https://id.twitch.tv/oauth2/token')
+    assert.equal(init?.redirect,'manual')
+    assert.equal(new Headers(init?.headers).get('content-type'),'application/x-www-form-urlencoded')
+    return Response.redirect('https://example.invalid/',307)
+  })
+  await assert.rejects(api.exchange('mock'),/Twitch unavailable/)
+  assert.equal(calls,1)
+})
+
 test('only progressing live playback can be sampled, including muted video', () => {
   const sample = { channel:'123', seconds:1, muted:true, readyState:3, paused:false, ended:false }
   const video = { ...sample, currentTime:1, seeking:false, duration:Infinity }
@@ -73,56 +86,6 @@ test('only progressing live playback can be sampled, including muted video', () 
   for (const bad of [{paused:true},{ended:true},{readyState:2},{seconds:NaN},{channel:'x'}])
     assert.equal(playback({...sample, ...bad}), undefined)
 })
-
-// Virtual time and provider controls exist only in this test entry point.
-// Every outbound fetch is intercepted before the Worker starts.
-const script = buildSync({ bundle:true, write:false, format:'esm', target:'es2024',
-  stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
-    import worker, { Market as Base } from './worker.ts'
-    export default worker
-    let now = globalThis.fixtureStart, mode = ''
-    Date.now = () => now
-    globalThis.fetch = async (input, init) => {
-      const url = new URL(input)
-      const data = value => Response.json(value)
-      if (url.origin === 'https://id.twitch.tv') {
-        if (url.pathname === '/oauth2/token') {
-          if (init.body.get('client_secret') !== 'fixture-secret') return new Response(null,{status:400})
-          return data({access_token:'provider-token',expires_in:3600})
-        }
-        if (url.pathname === '/oauth2/revoke') return data({})
-        if (url.pathname === '/oauth2/validate') {
-          if (mode === 'revoked') return new Response(null,{status:401})
-          return data({user_id:'777',login:'tester',client_id:mode==='wrong'?'other':'test-client',
-            scopes:mode==='extra'?['user:read:email']:[],expires_in:3600})
-        }
-      }
-      if (url.origin === 'https://api.twitch.tv') {
-        if (url.pathname === '/helix/users') {
-          if(url.searchParams.has('login')) return data({data:url.searchParams.getAll('login').map(login=>({
-            id:login.slice(1),login,display_name:login
-          })).reverse()})
-          const id = url.searchParams.get('id')
-          return data({data:[{id:mode==='mismatch'?'999':id,login:mode==='rename'?'updated':'tester',display_name:'Tester'}]})
-        }
-        if (url.pathname === '/helix/streams') {
-          if (mode === 'error') return new Response(null,{status:503})
-          if(!url.searchParams.getAll('user_id').includes('123')) return data({data:[],pagination:{}})
-          return data({data:[{user_id:'123',type:'live',viewer_count:5000}],pagination:{}})
-        }
-      }
-      throw Error('Unexpected request')
-    }
-    export class Market extends Base {
-      async fetch(req) {
-        now += Number(req.headers.get('test-ms'))
-        mode = req.headers.get('test-mode') || ''
-        if (req.headers.has('test-tick')) await this.alarm()
-        return super.fetch(req)
-      }
-    }
-  ` }
-}).outputFiles[0].text
 
 test('ranking uses summary rank across offline and live candidates, rejects incomplete or rate-limited refreshes',async()=>{
   const pool=[...fallback,'player21']
@@ -292,4 +255,20 @@ test('Worker OAuth, verified account recovery, feed, rewards, privacy and revoca
   await signIn()
   await call('/disconnect',200,{}, {})
   await call('/portfolio',401)
+})
+
+test('private feed check reports successful and invalid app credentials without exposing secrets',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'check-feed-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:4}))
+  const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
+  for(const secret of ['wrong-secret',cfg.secret]){
+    const server=start({},dir,false,0,'globalThis.fixtureStart=1900000000000;\n'+script,
+      {client:cfg.client,secret,redirect:callback},false,roster)
+    try{
+      const result=await checkFeed(server)
+      if(secret===cfg.secret) assert.deepEqual(result,{count:20,live:1})
+      else assert.deepEqual(result,{error:'Twitch rejected the credentials. Check the Client ID and current Client Secret.'})
+      assert.equal((await fetch(new URL('/check-feed',await server.ready))).status,401)
+    } finally {await server.dispose()}
+  }
 })

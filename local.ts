@@ -47,18 +47,33 @@ export function start(...args:Parameters<typeof options>) {
   return new Miniflare(options(...args))
 }
 
-if (import.meta.main) {
+// The loopback Worker rejects this hostname. Only the server uses the direct object binding.
+export async function checkFeed(server:Miniflare) {
+  const market=await server.getDurableObjectNamespace('MARKET')
+  const response=await market.get(market.idFromName('shared')).fetch('https://internal.invalid/check-feed')
+  return await response.json() as {count?:number,live?:number,error?:string}
+}
+
+async function main() {
   const users = { Luna: randomUUID(), Moss: randomUUID() }
   const env = process.env
   let twitch: TwitchConfig | undefined
-  if (env.TWITCH_ENABLED === '1') {
+  if (process.argv.includes('--twitch')) {
+    const fields=readFileSync(0,'utf8').trim().split(/\r?\n/).map(v=>v.trim())
+    if(fields.length!==2 || fields.some(v=>!v || /\s/.test(v))){
+      console.error('Enter both a Twitch Client ID and a Client Secret.')
+      process.exitCode=1
+      return
+    }
+    twitch={client:fields[0],secret:fields[1],redirect:callback}
+  } else if (env.TWITCH_ENABLED === '1') {
     if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) throw Error('Missing Twitch credentials')
     twitch = { client: env.TWITCH_CLIENT_ID, secret: env.TWITCH_CLIENT_SECRET,
       redirect: env.TWITCH_EXTENSION==='1' ? callback : 'http://127.0.0.1:8787/oauth/callback',
       ...(env.TWITCH_LISTINGS ? { listings: JSON.parse(env.TWITCH_LISTINGS) } : {}),
       rewards: env.TWITCH_REWARDS === '1', publicNames: env.TWITCH_PUBLIC_NAMES === '1' }
   }
-  const ranked=!twitch?.listings && (twitch ? env.TWITCH_EXTENSION==='1' : env.FICTIONAL_ONLY!=='1')
+  const ranked=!twitch?.listings && (twitch ? twitch.redirect===callback : env.FICTIONAL_ONLY!=='1')
   let roster=ranked?fallback:undefined, updated=0
   if(ranked) try {
     const cache=JSON.parse(readFileSync('.local/roster.json','utf8')) as {at:number,top:Ranked[]}
@@ -71,7 +86,19 @@ if (import.meta.main) {
   const script=bundle()
   const settings=()=>options(twitch?{}:users,path,env.PAUSED==='1',8787,script,twitch,!twitch,roster,env.BETA_LIMITS==='1')
   const server=new Miniflare(settings())
-  console.log('Local market', (await server.ready).origin)
+  const base=(await server.ready).origin
+  if (twitch && ranked) {
+    console.log('Checking Twitch app credentials and ranked channels...')
+    const result=await checkFeed(server)
+    if(result.error || result.count!==20) {
+      console.error(result.error || 'Incomplete Twitch roster. Check the ranked channels.')
+      await server.dispose()
+      process.exitCode=1
+      return
+    }
+    console.log('Helix ready.',result.count,'channels,',result.live,'live. Open Twitch Trader in Chrome and connect your account.')
+  }
+  console.log('Local market',base)
   if (!twitch) console.log('Temporary local tokens', users)
   async function refresh() {
     if(!ranked || Date.now()-updated<86400000) return
@@ -85,3 +112,10 @@ if (import.meta.main) {
   const timer=setInterval(refresh,3600000)
   process.once('SIGINT', async () => { clearInterval(timer);await server.dispose() })
 }
+
+if (import.meta.main) main().catch(error=>{
+  if(!process.argv.includes('--twitch')) throw error
+  // Do not print runtime configuration or credentials on startup failure.
+  console.error('Could not start Twitch Trader. Stop other previews on port 8787 and check your network.')
+  process.exit(1)
+})

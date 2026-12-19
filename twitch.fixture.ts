@@ -1,0 +1,50 @@
+import { buildSync } from 'esbuild'
+// Virtual time and provider controls exist only in this test entry point.
+// Every outbound fetch is intercepted before the Worker starts.
+export const script = buildSync({ bundle:true, write:false, format:'esm', target:'es2024',
+  stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
+    import worker, { Market as Base } from './worker.ts'
+    export default worker
+    let now = globalThis.fixtureStart, mode = ''
+    Date.now = () => now
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input)
+      const data = value => Response.json(value)
+      if (url.origin === 'https://id.twitch.tv') {
+        if (url.pathname === '/oauth2/token') {
+          if (init.body.get('client_secret') !== 'fixture-secret') return new Response(null,{status:400})
+          return data({access_token:'provider-token',expires_in:3600})
+        }
+        if (url.pathname === '/oauth2/revoke') return data({})
+        if (url.pathname === '/oauth2/validate') {
+          if (mode === 'revoked') return new Response(null,{status:401})
+          return data({user_id:'777',login:'tester',client_id:mode==='wrong'?'other':'test-client',
+            scopes:mode==='extra'?['user:read:email']:[],expires_in:3600})
+        }
+      }
+      if (url.origin === 'https://api.twitch.tv') {
+        if (url.pathname === '/helix/users') {
+          if(url.searchParams.has('login')) return data({data:url.searchParams.getAll('login').map(login=>({
+            id:login.slice(1),login,display_name:login
+          })).reverse()})
+          const id = url.searchParams.get('id')
+          return data({data:[{id:mode==='mismatch'?'999':id,login:mode==='rename'?'updated':'tester',display_name:'Tester'}]})
+        }
+        if (url.pathname === '/helix/streams') {
+          if (mode === 'error') return new Response(null,{status:503})
+          if(!url.searchParams.getAll('user_id').includes('123')) return data({data:[],pagination:{}})
+          return data({data:[{user_id:'123',type:'live',viewer_count:5000}],pagination:{}})
+        }
+      }
+      throw Error('Unexpected request')
+    }
+    export class Market extends Base {
+      async fetch(req) {
+        now += Number(req.headers.get('test-ms'))
+        mode = req.headers.get('test-mode') || ''
+        if (req.headers.has('test-tick')) await this.alarm()
+        return super.fetch(req)
+      }
+    }
+  ` }
+}).outputFiles[0].text

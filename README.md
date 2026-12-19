@@ -69,6 +69,13 @@ Invoke-RestMethod "$base/portfolio" -Headers $headers
 
 The default server and tests need no Twitch account. Run `node --test twitch.test.ts` for an isolated provider simulation. All external provider calls in that suite are intercepted. The standalone preview is disabled in Twitch mode.
 
+### Live Chrome test on Windows
+
+1. Enable two-factor authentication and [register a dedicated Twitch application](https://dev.twitch.tv/console/apps). Use a unique name, choose the relevant game category and select Confidential for the server-side code exchange. Add the exact redirect URL below. Click Manage and generate a Client Secret once. Keep it private. [Twitch registration instructions](https://dev.twitch.tv/docs/authentication/register-app/).
+2. Stop any preview using port 8787. Double-click Start-Twitch.cmd here. Enter the Client ID and the masked Client Secret in that window. They go to Node over standard input and must be entered again after shutdown. The launcher never writes credentials to a file. Keep the same secret for these tests because changing it changes the account lookup key.
+3. Wait for Helix ready and keep the terminal open. Load or reload the unpacked chrome-extension folder and refresh Twitch. Click the graph and Connect Twitch Account. Authorize on Twitch. Check the signed-in username, absence of SIM, 20 listings and live status after one minute. Prices are always fictional. Public names and playback reports are disabled in this launcher. The private test uses .local/twitch-ranked and separate portfolios from the demo.
+4. If login fails, check the exact callback and extension ID. If an app check fails, share only the error text. Never share a secret, grant code, callback containing query parameters or session token. Close the terminal to stop. Run npm start to return to simulation.
+
 For the optional extension OAuth path use TWITCH_ENABLED=1 and TWITCH_EXTENSION=1 with server-only TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET. Register `https://cbgjdmjgokagefbcbnlmpjiapelbokib.chromiumapp.org/twitch` as the exact redirect. Leave TWITCH_LISTINGS unset for the ranked feed. Open the extension and select Connect Twitch Account. This setup needs an authorised app and live verification. Never put Twitch credentials in the package.
 
 For local OAuth testing with a registered confidential app, set TWITCH_ENABLED to 1 and supply TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET through the server process environment. Keep secrets out of the repository, browser and logs. The exact callback is `http://127.0.0.1:8787/oauth/callback`. Confirm Twitch accepts and registers this loopback URI before testing. Start with `npm start` and open `http://127.0.0.1:8787/oauth/start` in the same browser that will complete consent.

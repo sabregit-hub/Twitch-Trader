@@ -34,7 +34,14 @@ export class Twitch {
   }
 
   async #request(url: string, init: RequestInit) {
-    const response = await this.#fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(5000) })
+    // This workerd compatibility date supports manual redirects. Never forward
+    // authorization headers or the client secret to a redirected origin.
+    const headers=new Headers(init.headers)
+    if(init.body instanceof URLSearchParams) headers.set('Content-Type','application/x-www-form-urlencoded')
+    const response = await this.#fetch(url, { ...init, headers, redirect: 'manual', signal: AbortSignal.timeout(5000) })
+    if (response.status===429) throw Error('Twitch rate limited. Wait a minute and retry.')
+    if (url===issuer+'token' && [400,401,403].includes(response.status))
+      throw Error('Twitch rejected the credentials. Check the Client ID and current Client Secret.')
     if (response.status === 401) throw new Revoked()
     if (!response.ok) throw Error('Twitch unavailable')
     return response
@@ -100,6 +107,7 @@ export class Twitch {
 
   async users(ids: string[], userToken?: string,byLogin=false): Promise<Profile[]> {
     const rows = await this.#batch('users', ids, userToken,byLogin)
+    if(byLogin && rows.length!==ids.length) throw Error('Incomplete Twitch roster. Check the ranked channel logins.')
     check(rows.length === ids.length)
     return ids.map(id => {
       const row = rows.find(r => (byLogin?r.login:r.id) === id)
@@ -124,6 +132,7 @@ export class Twitch {
 export class Audience {
   #api: Twitch
   #entries: [string,string][]
+  failure?:string
   #next = 0
   #expires = 0
   #channels: Record<string,Channel> = {}
@@ -142,9 +151,12 @@ export class Audience {
       const live = await this.#api.streams(ids)
       this.#channels = Object.fromEntries(profiles.map((p,i) => [roster?'T'+p.id:this.#entries[i][0],
         { ...p, live: live.has(p.id), viewers: live.get(p.id) ?? 0 }]))
+      this.failure=undefined
       this.#expires = now + period * 2
       return this.#channels
-    } catch {
+    } catch (error) {
+      this.failure=error instanceof Error && /^(Twitch rejected|Twitch rate limited|Incomplete Twitch roster)/.test(error.message)
+        ? error.message : 'Twitch data unavailable. Check internet access and retry.'
       this.#expires = 0
     }
   }

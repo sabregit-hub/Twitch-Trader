@@ -396,7 +396,7 @@ async function connect() {
       const first=!linked
       frame=JSON.parse(e.data) as Snapshot
       frame.channels??={}
-      $('.status span+span').textContent=frame.simulation?'Simulation':'Virtual market'
+      $('.status span+span').textContent=frame.simulation?'Simulation':frame.status==='open'?'Twitch data':'Waiting for Twitch'
       $('#sim').hidden=!(frame.ranked && frame.simulation)
       if(frame.stocks.length && !frame.stocks.some(s=>s.ticker===ticker) && !submitting && !pending) {
         ticker=frame.stocks[0].ticker
