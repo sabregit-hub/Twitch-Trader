@@ -23,7 +23,7 @@
       <div class="panelTitle"><div><h2>Streamer stocks <span id="count"></span></h2><small id="source"></small></div>
         <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" aria-label="Search streamers" placeholder="Search streamers"></label>
       </div>
-      <div class="marketRow labels"><span>Streamer</span><span>Status</span><span>Price</span><span>1h change</span><span>1h trend</span><span>Viewers</span><span></span></div>
+      <div class="marketRow labels"><span>Streamer</span><span>Status</span><span>Price</span><span>1h change</span><span>1h trend</span><span>Viewers</span><span title="Price × 1,000,000 reference shares">Market cap</span><span title="All fills across the market, including labelled bots">1h volume</span><span></span></div>
       <div id="stocks"></div>
     </div>
   </section>
@@ -31,7 +31,7 @@
     <div class="tradeLayout">
       <div class="plot"><div id="instrument"></div>
         <div class="intervals"><div id="periods"></div><button id="markers" aria-pressed="true">Trade markers</button>
-          <button id="toggle" aria-pressed="true">Quick sizes</button><button id="fit">Fit chart</button>
+          <button id="toggle" aria-pressed="true">Quick Buy</button><button id="fit">Fit chart</button>
           <button id="expand" aria-label="Expand chart" title="Expand chart"><svg class="icon" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
         </div>
         <div id="canvas">
@@ -41,15 +41,16 @@
             <button id="minus" title="Zoom out" aria-label="Zoom out"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M6 10h8m1 5 7 7"/></svg></button>
           </aside>
           <div id="chart"></div><div id="ohlc"></div>
-          <div id="quick"><div id="grip"><span>⠿</span> Quick sizes <button aria-label="Close quick sizes">×</button></div>
+          <div id="quick"><div id="grip"><span>⠿</span> <label title="Buy immediately when you click a buy amount"><input type="checkbox" id="instant"> Quick Buy</label> <button aria-label="Close Quick Buy">×</button></div>
             <div class="quickBody"><div class="line">Buy <span id="qcash"></span></div><div id="qbuy"></div>
             <div class="line">Sell <span id="qheld"></span></div><div id="qsell"></div></div>
             <div id="qstats"></div>
           </div>
         </div>
         <div class="chartBar">
-          <span id="utc"></span><button id="log" aria-pressed="false">log</button><button id="auto" aria-pressed="true">auto</button></div>
-        <div class="activity"><div id="feeds"><button class="active">Trades</button><button>Positions</button><button>My trades</button><button>Top traders</button><button>Holders</button><span id="volume"></span></div>
+          <input type="range" id="timeline" min="0" max="0" value="0" aria-label="Chart history"><span id="utc"></span><button id="log" aria-pressed="false">log</button><button id="auto" aria-pressed="true">auto</button></div>
+        <div class="activity"><div id="feeds"><button class="active">Trades</button><button>Positions</button><button>My trades</button><button>Top traders</button><button>Holders</button><button>Callouts</button><span id="volume"></span></div>
+        <form id="callout" hidden><small id="eligibility"></small><div><input maxlength="160" required id="message" aria-label="Callout" placeholder="Write a callout…"><button>Post</button></div><small id="callError" role="alert"></small></form>
         <div id="recent"></div></div>
       </div>
       <form class="ticket" id="ticket">
@@ -74,7 +75,7 @@
   <section id="Leaderboard" hidden>
     <div class="panel">
       <div class="panelTitle"><div class="switch" id="ranking"><button class="active">Net worth</button><button>Trading profit</button></div>
-      <label class="opt"><input type="checkbox" id="join" disabled> Show my name, trading results and holdings publicly</label></div>
+      <label class="opt"><input type="checkbox" id="join" disabled> Show my name, buyer photo, trading results and holdings publicly</label></div>
       <div id="leaders"></div>
     </div>
   </section>

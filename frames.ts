@@ -6,7 +6,7 @@ import { channels } from './demo.ts'
 export const interval = config.tickSeconds * 1000
 const minute = 60000
 type Candle = { open: number, high: number, low: number, close: number, volume: number,botVolume?:number }
-type Frame = { at: number, lastTick: number, stocks: Stock[], candles: Candle[], listed?:string[] }
+type Frame = { highs?:Record<string,number>, at: number, lastTick: number, stocks: Stock[], candles: Candle[], listed?:string[] }
 function packed(stocks:Stock[],candles:Candle[]) {
   return JSON.stringify(Object.fromEntries(stocks.map((s,i)=>[s.ticker,candles[i]])))
 }
@@ -83,6 +83,19 @@ export class Frames implements MarketStore {
   }
 
   #save(f: Frame) {
+    if(!f.highs){
+      // One-time backfill for markets created before durable ATH tracking.
+      const highs:Record<string,number>={}
+      for(const row of this.#sql.exec('SELECT data FROM bars').toArray()){
+        const data=JSON.parse(String(row.data))
+        for(const [k,candle] of Object.entries(data)){
+          const key=Array.isArray(data)?f.stocks[Number(k)]?.ticker:k
+          if(key) highs[key]=Math.max(highs[key]??0,(candle as Candle).high)
+        }
+      }
+      f.highs=highs
+    }
+    f.stocks.forEach((s,i)=>{f.highs![s.ticker]=Math.max(f.highs![s.ticker]??0,f.candles[i].high)})
     this.#sql.exec('INSERT INTO frames(at,data) VALUES(?,?)', f.at, JSON.stringify(f))
   }
 
@@ -171,12 +184,41 @@ export class Frames implements MarketStore {
     }), { at: bar(frame.at), ...frame.candles[index] }]
   }
 
+  // Rebuild from committed frames after a restart, then consume only new ticks and fills.
+  #fastSeq=0
+  #fast=new Map<string,(Candle & {at:number})[]>()
+  fastHistory(ticker:string){
+    const cutoff=Math.floor(Date.now()/interval)*interval-interval*360
+    const rows=this.#sql.exec(`SELECT seq,data FROM frames ${this.#fastSeq?'':'INDEXED BY by_time'} WHERE seq>? AND at>=? ORDER BY seq`,this.#fastSeq,cutoff).toArray()
+    for(const row of rows){
+      const frame=JSON.parse(String(row.data)) as Frame
+      const at=Math.floor(frame.at/interval)*interval
+      for(const stock of frame.stocks){
+        let series=this.#fast.get(stock.ticker)
+        if(!series){series=[];this.#fast.set(stock.ticker,series)}
+        const previous=series.at(-1)
+        const p=price(stock)
+        if(previous?.at===at){
+          previous.high=Math.max(previous.high,p)
+          previous.low=Math.min(previous.low,p)
+          previous.close=p
+        }else{
+          const first=previous && at-previous.at<=interval*2?previous.close:p
+          series.push({at,open:first,high:Math.max(first,p),low:Math.min(first,p),close:p,volume:0})
+          if(series.length>361)series.shift()
+        }
+      }
+      this.#fastSeq=Number(row.seq)
+    }
+    return (this.#fast.get(ticker)??[]).filter(c=>c.at>cutoff)
+  }
+
   snapshot(paused: boolean) {
     const { version, frame: f } = this.latest()
     const validUntil = f.lastTick + 3 * interval
     return { version, at: f.at, minute: bar(f.at), validUntil,
       status: paused ? 'paused' : Date.now() >= validUntil ? 'stale' : 'open',
-      stocks: f.stocks.map((s, i) => ({ ticker: s.ticker, price: price(s), candle: f.candles[i],
+      stocks: f.stocks.map((s, i) => ({ ticker: s.ticker, price: price(s), ath:f.highs?.[s.ticker]??f.candles[i].high, marketCap:price(s)*config.referenceShares,candle: f.candles[i],
         exitOnly:f.listed&&!f.listed.includes(s.ticker) })) }
   }
 }

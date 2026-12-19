@@ -1,3 +1,11 @@
+# Phase 7 — private beta 0.7.1
+
+Deployed Worker 8f770796 with the existing invite list, bots and ledger. Built beta-extension and ZIP. Increased bounded viewer momentum. Added shared 10s polling and candles, market-wide hourly TB turnover, indicative cap, persistent ATH, Twitch photos, buyer markers, chart navigation, optional instant buys and holder callouts.
+
+Strict checks, 50 regression tests including 64 local sockets and cooldown expiry across restart, one two-player UI test and two MV3 tests passed. Hosted sign-in start returned 200 and anonymous market and callouts returned 401. Prior highs outside retained data cannot be recovered. Provider counts may lag.
+
+Next task is a FundedRS session in the reloaded beta to verify live portraits, changed viewer samples, bot activity and Workers Free usage before expanding invitations.
+
 # Phase 7 — invite-only hosted beta
 
 Created private GitHub repository and deployed twitch-trader-beta on the confirmed Workers Free account. Only verified Twitch IDs in the Worker secret are admitted. A dedicated SQLite namespace and stable lookup key separate the beta from local accounts. Three labelled bot accounts use the shared ledger with individual schedules, strategies and balances. The operator can switch named ledgers for a clean start or rollback. Anonymous requests and forged OAuth finishes were denied on the hosted Worker. The packaged Chrome client reached its hosted sign-in dialog. Browser and server fixtures covered invited and denied accounts, bot trades, isolation and round rollback. Owner sign-in and sustained cloud capacity still need verification. Public release, live rewards, data retention and coordinated ranking safeguards remain pending.

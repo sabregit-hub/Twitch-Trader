@@ -1,8 +1,8 @@
 export const config = {
   tickSeconds: 10, refreshSeconds: 60,
-  opening: 100, depth: [500, 1500, 5000],
+  referenceShares: 1_000_000, opening: 100, depth: [500, 1500, 5000],
   noise: 0.00115, liveNoise: 1.25, reversion: 0.00012,
-  baselineWeight: 0.003, surprise: 0.00032, momentum: 0.003,
+  baselineWeight: 0.003, surprise: 0.00032, momentum: 0.008, audienceSensitivity: 7.5,
   maxImpact: 0.20, halfSpread: 0.001,
 } as const
 
@@ -32,7 +32,7 @@ export function tick(s: Stock, shock: number, sample?: number): Stock {
   const live = viewers > 0
   const fresh = live && sample !== undefined
   const surprise = fresh ? Math.tanh(Math.log(viewers / s.normal)) : 0
-  const change = fresh && s.viewers ? Math.tanh(Math.log(viewers / s.viewers)) : 0
+  const change = fresh && s.viewers ? Math.tanh(config.audienceSensitivity * Math.log(viewers / s.viewers)) : 0
   const innovation = config.noise * (live ? config.liveNoise : 1) * shock
   return {
     ...s, viewers,

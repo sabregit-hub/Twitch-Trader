@@ -5,10 +5,10 @@ import { embedded, origin, authorizeFrame, extensionSession, rememberChannels } 
 import { icon, avatar, spark } from './art.ts'
 
 type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number,botVolume?:number }
-type Stock = { ticker:string, price:number, candle:Omit<Candle,'at'>,exitOnly?:boolean }
-type Snapshot = { version:number, status:string, validUntil:number, minute:number, stocks:Stock[],ranked:boolean,simulation:boolean,bots?:boolean,
-  channels:Record<string,{display:string,live:boolean,viewers:number,login:string,id:string}> }
-type Trade = ReturnType<Ledger['trade']> & {bot?:string}
+type Stock = { ticker:string, price:number, ath:number, marketCap:number, candle:Omit<Candle,'at'>,exitOnly?:boolean }
+type Snapshot = { at:number,volumes:Record<string,{players:number,bots:number}>,version:number, status:string, validUntil:number, minute:number, stocks:Stock[],ranked:boolean,simulation:boolean,bots?:boolean,
+  channels:Record<string,{display:string,live:boolean,viewers:number,login:string,id:string,picture?:string}> }
+type Trade = ReturnType<Ledger['trade']> & {bot?:string,picture?:string}
 type Activity = { trades:Trade[], totals:{side:string,amount:number,shares:number}[] }
 type Ranking = { id:string, rank:number, equity:number, allTime:number, daily:number }
 type Board = { netWorth:Ranking[], tradingProfit:Ranking[] }
@@ -38,9 +38,24 @@ let percentage=false
 const submit = $<HTMLButtonElement>('#submit'), join = $<HTMLInputElement>('#join')
 let sell = false, submitting = false, quoteID = 0, quoteTimer = 0
 let pending: { request:string, order: ReturnType<typeof order> } | undefined
-let bars:Candle[] = [], minutes = 1, lastChart = '', feed='Trades', showMarkers=true
+let bars:Candle[] = [], fastBars:Candle[]=[], seconds=embedded?10:60,
+ lastChart = '', feed='Trades', showMarkers=true
 let recentTrades:Trade[] = [], mine:Trade[] = []
-const chart=createChart($('#chart'),ohlc)
+const chart=createChart($('#chart'),ohlc,$<HTMLInputElement>('#timeline'))
+const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2})
+const compactTB=(v:number)=>compact.format(v)+' TB'
+function volume(s:Stock){
+  const {players=0,bots=0}=frame?.volumes?.[s.ticker]??{}
+  return '<span class="turnover" title="Players '+money(players)+' · Bots '+money(bots)+'">'+compactTB((players+bots)/100)+
+    (bots?'<small>incl. '+compactTB(bots/100)+' bots</small>':'')+'</span>'
+}
+function portrait(picture:string|undefined,i:number){
+  if(!picture||!/^https:\/\/static-cdn\.jtvnw\.net\/[a-z0-9_./%-]+$/i.test(picture))return avatar(i)
+  return '<img class="avatar" alt="" referrerpolicy="no-referrer" data-index="'+i+'" src="'+picture+'">'
+}
+document.addEventListener('error',e=>{
+  if(e.target instanceof HTMLImageElement && e.target.matches('.avatar')) e.target.outerHTML=avatar(Number(e.target.dataset.index))
+},true)
 
 class Rejected extends Error {}
 async function api<T>(path:string, data?:unknown, retry=true):Promise<T> {
@@ -59,10 +74,14 @@ async function api<T>(path:string, data?:unknown, retry=true):Promise<T> {
 }
 const active = () => linked && frame?.status === 'open' && frame.validUntil>Date.now()
 function status() {
+  if(feed==='Callouts')callStatus()
   const text = !linked ? 'Disconnected' : frame?.status==='paused'?'Paused':active()?'Connected':'Stale prices'
   $('#connection').textContent = text
   $('#connection').className = active()?'up':'down'
   if(!active()) submit.disabled = true
+  for(const b of document.querySelectorAll<HTMLButtonElement>('#qbuy button')){
+    b.disabled=submitting||!!pending||!active()||!!frame?.stocks.find(s=>s.ticker===ticker)?.exitOnly
+  }
   const left = portfolio?.resetAt
   const seconds = left ? Math.max(0,Math.ceil((left-Date.now())/1000)) : 0
   document.querySelectorAll('.clock').forEach(el => el.textContent = left ?
@@ -73,7 +92,7 @@ function info(s:Stock) {
   const i = frame!.stocks.indexOf(s), channel = frame!.channels[s.ticker]??{display:s.ticker,live:false,viewers:0}
   const points = [...(trends[s.ticker]??[]),s.price]
   const pct = (s.price/points[0]-1)*100
-  const name = `<span class="name">${avatar(i)}<span><b>${escape(channel.display)}</b><small>${s.ticker}</small></span></span>`
+  const name = `<span class="name">${portrait(channel.picture,i)}<span><b>${escape(channel.display)}</b><small>${s.ticker}</small></span></span>`
   const live = `<span class="live ${channel.live?'on':''}">${s.exitOnly?'Sell only':!frame!.channels[s.ticker]?'Unavailable':channel.live?'Live':'Offline'}</span>`
   return {i,channel,points,pct,name,live}
 }
@@ -98,7 +117,7 @@ function market() {
     `<button class="marketRow" data-stock="${s.ticker}">${name}<span>${live}</span>
     <b>${price(s.price)}</b>${change(pct,true)}
     <span class="${tone(pct)}">${spark(points,'trend'+i)}</span>
-    <span>${channel.live?channel.viewers.toLocaleString('en-US'):'—'}</span>${icon('arrow')}</button>`
+    <span>${channel.live?channel.viewers.toLocaleString('en-US'):'—'}</span><b>${compactTB(s.marketCap)}</b>${volume(s)}${icon('arrow')}</button>`
   ).join('')||empty('No matching streamers'))
 }
 function daily() {
@@ -141,7 +160,33 @@ type StockRank={name:string,private:boolean,fills:number,bought:number,sold:numb
   average:number,value:number,unrealised:number,pnl:number}
 let stockRows:StockRank[]|undefined
 const stockSection=()=>feed==='Holders'?'holders':feed==='Top traders'?'traders':''
+type Callout={name:string,at:number,body:string,holding:number}
+let calls:Callout[]=[], nextCall=0,posting=false
+const callForm=$<HTMLFormElement>('#callout'),message=$<HTMLInputElement>('#message')
+function callStatus(){
+  const value=portfolio?.positions.find(p=>p.ticker===ticker)?.value??0
+  const wait=Math.ceil((nextCall-Date.now())/1000)
+  $('#eligibility').textContent=value<=100000?'Hold more than 1,000 TB in this stock to post.':wait>0?'Next callout in '+wait+'s':'Your name and holding value will be visible for 24h.'
+  $<HTMLButtonElement>('#callout button').disabled=posting||!active()||value<=100000||wait>0
+}
+callForm.onsubmit=async e=>{
+  e.preventDefault()
+  if(posting||!message.value.trim())return
+  const symbol=ticker
+  posting=true;callStatus();$('#callError').textContent=''
+  try{
+    const result=await api<{nextCall:number}>('callout',{ticker,message:message.value.trim()})
+    if(symbol===ticker){nextCall=result.nextCall;message.value='';await refresh()}
+  }catch(error){if(symbol===ticker)$('#callError').textContent=error instanceof Error?error.message:'Post failed'}
+  finally{posting=false;callStatus()}
+}
 function activity() {
+  callForm.hidden=feed!=='Callouts'
+  if(!callForm.hidden){
+    callStatus()
+    html('recent',grid(['Time','Trader','Holding','Callout'],calls.map(c=>[time(c.at),escape(c.name),money(c.holding),'<span class="callText">'+escape(c.body)+'</span>']),'No callouts on '+ticker+' yet.'))
+    return
+  }
   if(stockSection()){
     const holders=feed==='Holders'
     if(!stockRows){html('recent',empty('Loading '+ticker+'…'));return}
@@ -167,37 +212,35 @@ function activity() {
 }
 function ohlc(c?:Omit<Candle,'at'|'volume'>) {
   if(!c) return
-  html('ohlc',ticker+' / TB · '+minutes+'m  <span class="'+(c.close>=c.open?'up':'down')+'">'+
+  html('ohlc',ticker+' / TB · '+(seconds===10?'10s':seconds/60+'m')+'  <span class="'+(c.close>=c.open?'up':'down')+'">'+
     ['O','H','L','C'].map((x,i)=>x+' '+[c.open,c.high,c.low,c.close][i].toFixed(2)).join('  ')+'</span>')
 }
 function draw() {
   if(!bars.length) return
   const grouped = new Map<number,Candle>()
-  for(const b of bars) {
-    const at = Math.floor(b.at/(minutes*60000))*minutes*60
+  for(const b of seconds===10?fastBars:bars) {
+    const at = Math.floor(b.at/(seconds*1000))*seconds
     const c = grouped.get(at)
     if (!c) grouped.set(at,{...b})
     else { c.high = Math.max(c.high,b.high); c.low = Math.min(c.low,b.low); c.close = b.close }
   }
-  const key=ticker+':'+minutes
-  const data=[...grouped].map(([time,c])=>({...c,time,buy:false,sell:false}))
+  const key=ticker+':'+seconds
+  const data=[...grouped].map(([time,c])=>({...c,time,buy:false,sell:false,pictures:[] as string[]}))
   if(showMarkers) {
     const byTime=new Map(data.map(c=>[c.time,c]))
     for(const r of recentTrades){
       if(r.bot)continue
-      const bar=byTime.get(Math.floor(r.at/(minutes*60000))*minutes*60)
-      if(bar) bar[r.side==='buy'?'buy':'sell']=true
+      const bar=byTime.get(Math.floor(r.at/(seconds*1000))*seconds)
+      if(bar){
+        bar[r.side==='buy'?'buy':'sell']=true
+        if(r.side==='buy'&&r.picture&&!bar.pictures.includes(r.picture))bar.pictures.push(r.picture)
+      }
     }
   }
   chart.update(data,lastChart!==key)
   lastChart=key
-  const volume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+b.volume,0)
-  if(frame?.bots){
-    const botVolume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+(b.botVolume??0),0)
-    $('#volume').textContent='1h · Players '+Number(volume.toFixed(4))+' · Bots '+Number(botVolume.toFixed(4))
-    return
-  }
-  $('#volume').textContent = '1h volume · '+Number(volume.toFixed(6))+(volume===1?' share':' shares')
+  const v=frame?.volumes?.[ticker]
+  $('#volume').textContent='1h · '+compactTB(((v?.players??0)+(v?.bots??0))/100)
 }
 function trade() {
   const s = frame?.stocks.find(x=>x.ticker===ticker)
@@ -207,8 +250,16 @@ function trade() {
   const hi=hour.length?price(Math.max(...hour.map(c=>c.high))):'—'
   const lo=hour.length?price(Math.min(...hour.map(c=>c.low))):'—'
   html('instrument',name+live+'<b class="price">'+price(s.price)+'</b>'+stat('1h change',change(pct,true))+
-    stat('1h high',hi)+stat('1h low',lo)+stat('Viewers',frame!.channels[ticker]?.viewers.toLocaleString('en-US')??'—'))
+    stat('ATH',price(s.ath))+stat('Market cap',compactTB(s.marketCap))+stat('1h volume',volume(s))+stat('1h high',hi)+stat('1h low',lo)+stat('Viewers',frame!.channels[ticker]?.viewers.toLocaleString('en-US')??'—'))
   if(bars.length) {
+    const at=Math.floor(frame!.at/10000)*10000
+    const last=fastBars.at(-1)
+    if(!last||last.at<at){
+      const open=last?.close??s.price
+      fastBars.push({at,open,low:Math.min(open,s.price),high:Math.max(open,s.price),close:s.price,volume:0})
+    }else if(last.at===at){
+      last.close=s.price;last.high=Math.max(last.high,s.price);last.low=Math.min(last.low,s.price)
+    }
     const current = {at:frame!.minute,...s.candle}
     if(bars.at(-1)!.at===current.at) bars[bars.length-1]=current
     else if(bars.at(-1)!.at<current.at) bars.push(current)
@@ -271,10 +322,10 @@ async function refresh() {
   const id=++generation, snapshot=frame
   if(!snapshot) return
   try {
-    const {p,lines,history,series,recent,ranks,pref,board:stockRanks}=await api<{
+    const {p,lines,history,series,fast,callouts,nextCall:until,recent,ranks,pref,board:stockRanks}=await api<{
       p:NonNullable<typeof portfolio>,lines?:typeof trends,history?:(Trade & {kind:string,amount:number})[],
-      series?:Candle[],recent?:Activity,board?:StockRank[],ranks?:Board,pref?:{enabled:boolean}
-    }>('view?tab='+tab+'&ticker='+ticker+(stockSection()?'&stockBoard='+stockSection():'')+(trendsAt!==snapshot.minute?'&trends=1':''))
+      series?:Candle[],fast?:Candle[],callouts?:Callout[],nextCall?:number,recent?:Activity,board?:StockRank[],ranks?:Board,pref?:{enabled:boolean}
+    }>('view?fast=1&tab='+tab+'&ticker='+ticker+(stockSection()?'&stockBoard='+stockSection():'')+(trendsAt!==snapshot.minute?'&trends=1':''))
     if(id!==generation) return
     $('#error').textContent=''
     portfolio=p
@@ -287,6 +338,8 @@ async function refresh() {
     if(series && recent) {
       stockRows=stockRanks
       bars=series
+      fastBars=fast??[]
+      calls=callouts??[];nextCall=until??0
       recentTrades=recent.trades
       mine=(history??[]).filter(h=>h.ticker===ticker).reverse()
       flow(recent)
@@ -315,7 +368,7 @@ function navigate(dest:string, stock?:string) {
   if(dest==='Trade' && !frame?.stocks.length) return
   if(stock && stock!==ticker) {
     stockRows=undefined; recentTrades=[]; mine=[]; chart.update([],true); $('#ohlc').textContent=''; $('#flow').textContent=''
-    ticker=stock; bars=[]; lastChart=''; amount.value='10'
+    ticker=stock; bars=[];fastBars=[];calls=[];nextCall=0;message.value='';$('#callError').textContent=''; lastChart=''; amount.value='10'
     sell=false; percentage=false; unit.textContent='TBucks'; select('#sides','Buy')
     $('#recent').textContent=''; $('#feedback').textContent=''; $('#volume').textContent=''
   }
@@ -339,15 +392,15 @@ function navigate(dest:string, stock?:string) {
 }
 $('nav').innerHTML=tabs.map(t=>`<button>${icon(t)}${t}</button>`).join('')
 select('nav','Market')
-html('periods',[1,5,15].map(n=>`<button>${n}m</button>`).join(''))
-select('#periods','1m')
+html('periods',['10s','1m','5m','15m'].map(n=>`<button>${n}</button>`).join(''))
+select('#periods',seconds===10?'10s':'1m')
 document.addEventListener('click',e=>{
   const button=(e.target as Element).closest('button')
   if(!button) return
   const label=button.textContent!
   if(button.dataset.stock) navigate('Trade',button.dataset.stock)
   if(button.closest('nav')) navigate(label)
-  if(button.closest('#periods')) { minutes=parseInt(label); select('#periods',label); draw() }
+  if(button.closest('#periods')) { seconds=label==='10s'?10:60*parseInt(label); select('#periods',label); draw() }
   if(button.closest('#feeds')) {
     feed=label; select('#feeds',label); stockRows=undefined; activity()
     if(stockSection()) void refresh()
@@ -365,12 +418,13 @@ unit.onclick=()=>{
   percentage=!percentage; unit.textContent=percentage?'% held':'TBucks'
   amount.value=percentage?'100':'10'; quote()
 }
-$('#ticket').onsubmit=async e=>{
-  e.preventDefault()
-  if(!active()||submitting||submit.disabled) return
+$('#ticket').onsubmit=e=>{e.preventDefault();if(!submit.disabled)void execute()}
+async function execute(){
+  if(!active()||submitting) return
   const action=pending??{request:crypto.randomUUID(),order:order()}
   pending=action
   submitting=true
+  status()
   ++quoteID
   submit.disabled=amount.disabled=true
   submit.textContent='Submitting…'
@@ -476,8 +530,10 @@ document.addEventListener('click',e=>{
   unit.textContent=percentage?'% held':'TBucks'
   amount.value=b.dataset.size!
   $('#feedback').textContent=''
+  const instant=b.closest('#qbuy') && $<HTMLInputElement>('#instant').checked
   presets()
-  quote()
+  if(instant && active() && !pending && !sell) void execute()
+  else quote()
 })
 const quick=$('#quick'), grip=$('#grip')
 function toggle(id:string,apply:(enabled:boolean)=>void) {
@@ -509,7 +565,7 @@ for(const [key,offset] of [['plus',1.35],['minus',.75]] as const) {
   $('#'+key).onclick=()=>chart.zoom(offset)
 }
 grip.onpointerdown=e=>{
-  if((e.target as HTMLElement).closest('button')) return
+  if((e.target as HTMLElement).closest('button,label,input')) return
   const x=e.clientX-quick.offsetLeft, y=e.clientY-quick.offsetTop
   grip.setPointerCapture(e.pointerId)
   grip.onpointermove=p=>{

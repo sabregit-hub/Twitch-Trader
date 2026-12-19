@@ -117,6 +117,8 @@ export class Market {
     this.sql=new MarketSql(ctx.storage.sql)
     this.frames = ctx.storage.transactionSync(() => new Frames(this.sql, Date.now(), !!env.DEMO,env.ROSTER))
     this.ledger = new Ledger(adapter(ctx.storage,this.sql), Date.now, undefined, this.frames)
+    this.sql.exec("CREATE INDEX IF NOT EXISTS fills_by_time ON events(at) WHERE kind='trade'")
+    this.sql.exec('CREATE TABLE IF NOT EXISTS callouts(ticker TEXT,author TEXT,at INTEGER,body TEXT,holding INTEGER,PRIMARY KEY(ticker,author))')
     this.sql.exec('CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY)')
     if (env.TWITCH) {
       this.provider = new Twitch(env.TWITCH)
@@ -149,11 +151,30 @@ export class Market {
     return channels(stocks,at)
   }
 
+  #fills:{at:number,ticker:string,total:number,bot:boolean}[]=[]
+  #lastFill=0
+  #volume(at:number){
+    const since=at-3600000
+    for(const r of this.sql.exec(`SELECT seq,at,id,json_extract(receipt,'$.ticker') ticker,
+      json_extract(receipt,'$.total') total FROM events ${this.#lastFill?'':'INDEXED BY fills_by_time'}
+      WHERE kind='trade' AND seq>? AND at>? ORDER BY seq`,this.#lastFill,since).toArray()){
+      this.#fills.push({at:Number(r.at),ticker:String(r.ticker),total:Number(r.total),bot:String(r.id).startsWith('bot-')})
+      this.#lastFill=Number(r.seq)
+    }
+    this.#fills=this.#fills.filter(f=>f.at>since)
+    const totals:Record<string,{players:number,bots:number}>={}
+    for(const fill of this.#fills){
+      const row=totals[fill.ticker]??={players:0,bots:0}
+      row[fill.bot?'bots':'players']+=fill.total
+    }
+    return totals
+  }
+
   snapshot() {
     const state = this.frames.snapshot(this.env.PAUSED)
     const feed = this.env.DEMO ? this.simulated(state.at) : this.audience?.current
     if (this.audience && !feed && !this.env.PAUSED) state.status = 'stale'
-    return { ...state, channels:feed,ranked:!!this.env.ROSTER,simulation:!!this.env.DEMO,bots:!!this.env.BOTS }
+    return { ...state, volumes:this.#volume(state.at), channels:feed,ranked:!!this.env.ROSTER,simulation:!!this.env.DEMO,bots:!!this.env.BOTS }
   }
 
   broadcast() {
@@ -205,7 +226,7 @@ export class Market {
     const {PROBE,ROSTER}=this.env
     const extra=PROBE && now<PROBE.until && ROSTER && !ROSTER.includes(PROBE.login)?PROBE.login:undefined
     const samples = this.env.DEMO && this.frames.latest().frame.at < Math.floor(now/60000)*60000
-      ? this.simulated(now) : await this.audience?.refresh(extra?[...ROSTER!,extra]:ROSTER)
+      ? this.simulated(now) : await this.audience?.refresh(extra?[...ROSTER!,extra]:ROSTER,this.ctx.getWebSockets().length>0)
     if (!this.audience || this.audience.current) {
       const comparison=this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples,extra))
       if(comparison) console.log('Helix price check',comparison)
@@ -214,6 +235,7 @@ export class Market {
     this.broadcast()
     await this.identity?.sweep()
     if (now - this.reportedAt >= 60000) {
+      if(new Date(now).getUTCMinutes()===0)this.sql.exec('DELETE FROM callouts WHERE at<=?',now-86400000)
       console.log('Market usage', { elapsedMs: now - this.reportedAt, requests: this.requests,
         marketRowsRead:this.sql.reads, marketRowsWritten:this.sql.writes,
         sockets: this.ctx.getWebSockets().length, bytes: this.sql.databaseSize })
@@ -360,16 +382,24 @@ export class Market {
             if(tab!=='Trade') return fail(400,'Unknown view')
             const ticker = url.searchParams.get('ticker') ?? ''
             const series=this.frames.history(ticker)
-            const trades = sql.exec(`SELECT at,CASE WHEN id LIKE 'bot-%' THEN substr(id,5) END bot,json_extract(receipt,'$.side') side, json_extract(receipt,'$.total') total,
+            const fast=url.searchParams.has('fast')?this.frames.fastHistory(ticker):undefined
+            const trades = sql.exec(`SELECT at,id,CASE WHEN id LIKE 'bot-%' THEN substr(id,5) END bot,json_extract(receipt,'$.side') side, json_extract(receipt,'$.total') total,
               json_extract(receipt,'$.shares') shares,json_extract(receipt,'$.unitCents') unitCents
-              FROM events WHERE kind='trade' AND json_extract(receipt,'$.ticker')=? ORDER BY seq DESC LIMIT 40`,ticker).toArray()
+              FROM events WHERE kind='trade' AND json_extract(receipt,'$.ticker')=? ORDER BY seq DESC LIMIT 40`,ticker).toArray().map(({id:buyer,...trade})=>{
+                const picture=this.identity && trade.side==='buy' && String(buyer).startsWith('tw-') && (buyer===id || this.sql.exec('SELECT 1 FROM participants WHERE id=?',buyer).toArray().length)
+                  ? this.identity?.picture(String(buyer)) : undefined
+                return {...trade,picture}
+              })
             const totals = sql.exec(`SELECT json_extract(receipt,'$.side') side,
               sum(json_extract(receipt,'$.total')) amount, sum(json_extract(receipt,'$.shares')) shares
               FROM events WHERE kind='trade' AND id NOT LIKE 'bot-%' AND at>? AND json_extract(receipt,'$.ticker')=? GROUP BY side`,
               now-300000,ticker).toArray()
             const section=url.searchParams.get('stockBoard')
             const board=section==='traders'||section==='holders'?this.stockBoard(ticker,id,section==='holders'):undefined
-            return json({p,lines,history,series,recent:{trades,totals},board})
+            const calls=sql.exec('SELECT * FROM callouts WHERE ticker=? AND at>? ORDER BY at DESC',ticker,now-86400000).toArray()
+            const nextCall=Number(calls.find(c=>c.author===id)?.at??0)+300000
+            const callouts=calls.map(({author,...c})=>({...c,name:this.publicName(String(author))??'Trader'}))
+            return json({p,lines,history,series,fast,recent:{trades,totals},board,callouts,nextCall})
           }
           case '/candles': return json(this.frames.history(url.searchParams.get('ticker') ?? ''))
           case '/leaderboard': return json(this.rankings())
@@ -403,6 +433,23 @@ export class Market {
       if(this.constrained(url.pathname!=='/estimate')) return fail(429,'Beta capacity reached. Try again in a minute.')
       if (url.pathname === '/playback' && session && this.env.TWITCH?.rewards)
         return await this.observe(id, session, body)
+      if(url.pathname==='/callout'){
+        const {ticker,message}=body
+        if(typeof ticker!=='string'||typeof message!=='string'||!message.trim()||message.length>160||
+          /[\u0000-\u001f\u007f]/.test(message)) return fail(400,'Use 1–160 characters.')
+        const market=snapshot()
+        if(market.status!=='open'||!market.stocks.some(s=>s.ticker===ticker&&!s.exitOnly)) return fail(409,'Market unavailable')
+        const holding=this.ledger.portfolio(id).positions.find(p=>p.ticker===ticker)?.value??0
+        if(holding<=100000)return fail(403,'Hold more than 1,000 TB to post.')
+        const at=Date.now()
+        // No await between checking eligibility and the conditional write.
+        const posted=sql.exec(`INSERT INTO callouts VALUES(?,?,?,?,?) ON CONFLICT(ticker,author)
+          DO UPDATE SET at=excluded.at,body=excluded.body,holding=excluded.holding
+          WHERE excluded.at-callouts.at>=300000 RETURNING at`,ticker,id,at,message.trim(),holding).toArray()
+        if(!posted.length)return fail(429,'Wait five minutes between callouts on this stock.')
+        this.broadcast()
+        return json({nextCall:at+300000})
+      }
       if (url.pathname === '/participation') {
         if (session && body.enabled && !this.env.TWITCH?.publicNames) return fail(403, 'Public names disabled')
         if (typeof body.enabled !== 'boolean') return fail(400, 'Expected boolean')

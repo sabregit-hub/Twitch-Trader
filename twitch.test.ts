@@ -418,3 +418,29 @@ test('operator round switch isolates balances, invalidates sessions, and preserv
     }finally{await server.dispose()}
   }
 })
+
+test('active Helix refresh uses one shared ten-second stream poll and caches profile images',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000})
+  let profiles=0,polls=0
+  const api=new Twitch(cfg,async input=>{
+    const path=new URL(String(input)).pathname
+    if(path==='/oauth2/token')return Response.json({access_token:'app',expires_in:3600})
+    if(path==='/helix/users'){
+      profiles++
+      return Response.json({data:[{id:'123',login:'sample',display_name:'Sample',profile_image_url:'https://static-cdn.jtvnw.net/jtv_user_pictures/sample-300x300.png'}]})
+    }
+    polls++
+    return Response.json({data:[{user_id:'123',type:'live',viewer_count:polls===1?1000:1050}]})
+  })
+  const audience=new Audience(api,{A:'123'})
+  assert.equal((await audience.refresh(undefined,true))?.A.picture,'https://static-cdn.jtvnw.net/jtv_user_pictures/sample-70x70.png')
+  t.mock.timers.tick(9999)
+  assert.equal(await audience.refresh(undefined,true),undefined)
+  t.mock.timers.tick(1)
+  assert.equal((await audience.refresh(undefined,true))?.A.viewers,1050)
+  t.mock.timers.tick(10000)
+  assert.equal(await audience.refresh(undefined,true),undefined)
+  assert.equal(audience.current?.A.viewers,1050)
+  assert.equal(profiles,1)
+  assert.equal(polls,3)
+})

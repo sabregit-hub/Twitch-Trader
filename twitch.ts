@@ -5,7 +5,7 @@ export type TwitchConfig = {
   listings?: Record<string, string>, rewards?: boolean, publicNames?: boolean
 }
 type Credential = { token: string, expires: number }
-export type Profile = { id: string, login: string, display: string }
+export type Profile = { id: string, login: string, display: string, picture?:string }
 export type Channel = Profile & { live: boolean, viewers: number }
 export const period = config.refreshSeconds * 1000
 const issuer = 'https://id.twitch.tv/oauth2/'
@@ -124,7 +124,10 @@ export class Twitch {
     return ids.map(id => {
       const row = rows.find(r => (byLogin?r.login:r.id) === id)
       check(row && validId(row.id) && login(row.login) && typeof row.display_name === 'string' && row.display_name.length <= 100)
-      return { id:row.id, login: row.login, display: row.display_name }
+      const image=row.profile_image_url
+      const picture=typeof image==='string' && /^https:\/\/static-cdn\.jtvnw\.net\/[a-z0-9_./%-]+$/i.test(image)
+        ? image.replace(/-300x300(?=\.)/,'-70x70') : undefined
+      return { id:row.id, login: row.login, display: row.display_name,...(picture?{picture}:{}) }
     })
   }
 
@@ -146,6 +149,9 @@ export class Audience {
   #entries: [string,string][]
   failure?:string
   #next = 0
+  #nextProfiles=0
+  #profiles:Profile[]=[]
+  #lookup=''
   #expires = 0
   #channels: Record<string,Channel> = {}
   constructor(api: Twitch, listings: Record<string,string>) {
@@ -153,25 +159,37 @@ export class Audience {
     this.#entries = Object.entries(listings)
   }
   get current() { return Date.now() < this.#expires ? this.#channels : undefined }
-  async refresh(roster?:string[]) {
+  async refresh(roster?:string[],active=false) {
     const now = Date.now()
     if (now < this.#next) return
-    this.#next = now + period
+    this.#next = now + (active?config.tickSeconds*1000:period)
     let stage='channel lookup'
     try {
-      const profiles = roster ? await this.#api.users(roster,undefined,true) : await this.#api.users(this.#entries.map(([,id])=>id))
+      const lookup=roster?.join(',')??''
+      const renew=now>=this.#nextProfiles||lookup!==this.#lookup
+      if(renew){
+        this.#profiles=roster?await this.#api.users(roster,undefined,true):await this.#api.users(this.#entries.map(([,id])=>id))
+        this.#nextProfiles=now+period
+        this.#lookup=lookup
+      }
+      const profiles=this.#profiles
       const ids=profiles.map(p=>p.id)
       stage='live stream lookup'
       const live = await this.#api.streams(ids)
+      const previous=this.current
       this.#channels = Object.fromEntries(profiles.map((p,i) => [roster?'T'+p.id:this.#entries[i][0],
         { ...p, live: live.has(p.id), viewers: live.get(p.id) ?? 0 }]))
       this.failure=undefined
-      this.#expires = now + period * 2
+      this.#expires=now+(active?config.tickSeconds*3000:period*2)
+      // Identical extra polls should not accelerate the long-term baseline.
+      if(previous && !renew && Object.entries(this.#channels).every(([key,c])=>
+        previous[key]?.live===c.live && previous[key]?.viewers===c.viewers))return
       return this.#channels
     } catch (error) {
       this.failure=error instanceof Error && /^(Twitch rejected|Twitch rate limited|Incomplete Twitch roster)/.test(error.message)
         ? error.message : 'Twitch '+stage+' failed. '+(error instanceof Error && error.message==='Invalid Twitch response'?'Incomplete or invalid response.':'Check network and provider availability.')
       this.#expires = 0
+      if(this.failure.startsWith('Twitch rate limited'))this.#next=now+period
     }
   }
 }

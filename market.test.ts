@@ -106,3 +106,13 @@ test('invalid inputs and share overflow are rejected', () => {
   assert.throws(() => flow(base, 0), RangeError)
   assert.throws(() => flow(flow(base, Number.MAX_SAFE_INTEGER).stock, 1), RangeError)
 })
+
+test('viewer movement materially affects the next quote in either direction and stays bounded',()=>{
+  const s={...base,viewers:10000,normal:10000}
+  const impact=(v:number)=>price(tick(s,0,v))/price(s)-1
+  assert.ok(impact(10500)>.0025)
+  assert.ok(impact(9500)<-.0025)
+  assert.ok(impact(1000000)<.009)
+  assert.ok(impact(1)>-.009)
+  assert.equal(impact(0),0)
+})

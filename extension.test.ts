@@ -75,7 +75,7 @@ test('Chrome MV3 package on Twitch fixture: navigation, playback, window state, 
   }
   const f=await terminal()
   await f.locator('#instrument').filter({hasText:'XQC'}).waitFor()
-  await f.locator('#ohlc').filter({hasText:'1m'}).waitFor()
+  await f.locator('#ohlc').filter({hasText:'10s'}).waitFor()
   t.diagnostic('Click to connected chart with OHLC '+Math.round(performance.now()-opened)+' ms')
   await nav.click()
   assert.equal(await win.count(),1)

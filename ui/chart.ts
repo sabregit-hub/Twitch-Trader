@@ -1,8 +1,8 @@
-type Bar = { time:number, open:number, high:number, low:number, close:number, buy:boolean, sell:boolean }
-const clock=(seconds:number)=>new Date(seconds*1000).toISOString().slice(11,16)
+type Bar = { time:number, open:number, high:number, low:number, close:number, buy:boolean, sell:boolean,pictures:string[] }
+const clock=(seconds:number)=>new Date(seconds*1000).toISOString().slice(11,19)
 const clamp=(x:number,max:number)=>Math.max(0,Math.min(x,max))
 
-export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
+export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void,timeline:HTMLInputElement) {
   const canvas=document.createElement('canvas')
   canvas.setAttribute('aria-label','Candlestick price history in TBucks, UTC')
   host.append(canvas)
@@ -10,6 +10,24 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
   let bars:Bar[]=[], count=0, offset=0, log=false, cursor=true
   let pointer:{x:number,y:number}|undefined, drag:{x:number,offset:number}|undefined
   let step=1
+  const images=new Map<string,HTMLImageElement>()
+  function photo(url:string,px:number,py:number){
+    let img=images.get(url)
+    if(!img){
+      img=new Image()
+      img.referrerPolicy='no-referrer'
+      img.onload=render
+      images.set(url,img)
+      img.src=url
+    }
+    if(!img.complete||!img.naturalWidth)return
+    ctx.save()
+    ctx.beginPath();ctx.arc(px,py,10,0,Math.PI*2)
+    ctx.strokeStyle='#32e4b6';ctx.lineWidth=3;ctx.stroke();ctx.clip()
+    ctx.drawImage(img,px-10,py-10,20,20)
+    ctx.restore()
+  }
+  timeline.oninput=()=>{offset=Number(timeline.max)-Number(timeline.value);render()}
   function render(){
     const w=host.clientWidth,h=host.clientHeight,dpr=devicePixelRatio
     if(!w||!h) return
@@ -27,6 +45,9 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
     if(right<20||bottom<90) return
     const n=Math.min(count||bars.length,bars.length)
     offset=clamp(offset,bars.length-n)
+    timeline.max=String(bars.length-n)
+    timeline.value=String(bars.length-n-offset)
+    timeline.disabled=bars.length===n
     const end=bars.length-offset, visible=bars.slice(end-n,end)
     step=(right-12)/n
     const x=(i:number)=>Math.round((i+.5)*step)+.5
@@ -35,7 +56,7 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
     const high=scale(Math.max(...visible.map(b=>b.high)))
     const span=Math.max(high-low,log?.0001:.01)
     const mid=(high+low)/2
-    const unit=span/(bottom-76)
+    const unit=span/(bottom-92)
     const y=(price:number)=>bottom/2+12+(mid-scale(price))/unit
     function price(row:number){
       const v=mid+(bottom/2+12-row)*unit
@@ -50,7 +71,7 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
     const stride=Math.max(1,Math.ceil(84/step))
     for(let i=0;i<n;i++){
       const px=x(i)
-      if((end-n+i)%stride||px<22||px>right-22) continue
+      if((end-n+i)%stride||px<28||px>right-28) continue
       line(px,0,px,bottom,'#222429')
       ctx.fillText(clock(visible[i].time),px,bottom+13)
     }
@@ -74,6 +95,7 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
         ctx.fillStyle=buy?'#32e4b6':'#ff416c'
         ctx.beginPath();ctx.arc(px,py,step<15?3:8,0,2*Math.PI);ctx.fill()
         if(step>=15){ctx.fillStyle='#101114';ctx.fillText(buy?'B':'S',px,py)}
+        if(buy)b.pictures.slice(0,3).reverse().forEach((url,k)=>photo(url,Math.min(right-12,Math.max(12,px+k*13)),Math.min(bottom-12,py+2)))
       }
     })
     function label(text:string,cx:number,cy:number,size:number,bg:string){
@@ -90,7 +112,7 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
       const i=clamp(Math.floor(pointer.x/step),n-1),px=x(i),row=pointer.y
       ctx.setLineDash([4,4])
       line(px,0,px,bottom,'#888c99');line(0,row,right,row,'#888c99')
-      label(clock(visible[i].time),Math.max(25,px),bottom+12,50,'#404554')
+      label(clock(visible[i].time),Math.max(32,px),bottom+12,62,'#404554')
       label(price(row),axis,Math.max(9,row),w-right,'#404554')
       inspect(visible[i])
     } else inspect(last)
@@ -119,7 +141,14 @@ export function createChart(host:HTMLElement, inspect:(bar?:Bar)=>void) {
     log(on:boolean){log=on;render()},
     cursor(on:boolean){cursor=on;render()},
     update(data:Bar[],reset:boolean){
-      if(reset){count=offset=0;pointer=undefined}
+      if(reset){
+        count=72;offset=0;pointer=undefined;images.clear()
+      }else if(offset && bars.length){
+        const endTime=bars[bars.length-offset-1]?.time
+        const end=data.findIndex(b=>b.time===endTime)
+        if(end>=0)offset=data.length-end-1
+      }
+      for(const url of images.keys())if(!data.some(b=>b.pictures.includes(url)))images.delete(url)
       bars=data
       render()
     }

@@ -15,7 +15,7 @@ export class Identity {
   #api: Twitch
   #key: Promise<CryptoKey>
   #sessions = new Map<string, {
-    player: string, subject: string, login: string, display: string,
+    player: string, subject: string, login: string, display: string, picture?:string,
     token: string, expires: number, checked: number
   }>()
   constructor(ctx: DurableObjectState, api: Twitch, key: string, invites?:string[]) {
@@ -40,6 +40,7 @@ export class Identity {
     for (const [k, s] of this.#sessions) if (s.player === player) this.#sessions.delete(k)
     for (const socket of this.#ctx.getWebSockets(player)) socket.close(4001, 'Signed out')
     if (unlink) this.#ctx.storage.transactionSync(() => {
+      this.#ctx.storage.sql.exec('DELETE FROM callouts WHERE author=?',player)
       this.#ctx.storage.sql.exec('DELETE FROM participants WHERE id=?', player)
       this.#ctx.storage.sql.exec('DELETE FROM links WHERE player=?', player)
     })
@@ -85,7 +86,7 @@ export class Identity {
       this.#end(player)
       const until = Math.min(expires, Date.now() + 50 * minute)
       this.#sessions.set(hash, { player, subject, token, expires: until, checked: Date.now(),
-        login: profile.login, display: profile.display })
+        login: profile.login, display: profile.display, picture:profile.picture })
       const response = reply({ session, expires: until, login: profile.login, display: profile.display })
       if (!extension) response.headers.set('Set-Cookie', 'trader_flow=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0')
       return response
@@ -119,6 +120,10 @@ export class Identity {
       if (s.expires <= Date.now()) this.#end(s.player)
       else if (Date.now() - s.checked >= 5 * minute) await this.#validate(hash)
     }
+  }
+
+  picture(player:string){
+    return [...this.#sessions.values()].find(s=>s.player===player && s.expires>Date.now())?.picture
   }
 
   name(player: string) {

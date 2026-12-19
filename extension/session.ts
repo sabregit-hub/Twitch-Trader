@@ -49,7 +49,7 @@ export async function extensionSession():Promise<Session> {
   await chrome.storage.session.remove(['login','listings'])
   await chrome.storage.local.remove('watch')
   const dialog=document.createElement('dialog')
-  dialog.innerHTML=`<h2>Connect Twitch Account</h2><p>Use your Twitch ID to link this virtual portfolio. Your login and display name are used during this session. Leaderboards are opt-in.</p>
+  dialog.innerHTML=`<h2>Connect Twitch Account</h2><p>Use your Twitch ID to link this virtual portfolio. Your login and display name are used during this session. Sharing your buyer photo and leaderboard results is opt-in. Posting a callout shares your name and holding value.</p>
     ${cfg.rewards?'<label><input type="checkbox"> Report live playback on listed channels every minute for viewing income, even with this window closed.</label>':''}
     <p role="alert"></p><button>Connect Twitch Account</button>`
   document.body.append(dialog)

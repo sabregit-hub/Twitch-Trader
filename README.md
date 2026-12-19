@@ -54,7 +54,7 @@ The UI test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER t
 
 The [TwitchTracker ranking](https://twitchtracker.com/channels/ranking/english/personality) covers 30 days. Its [public API](https://twitchtracker.com/api) exposes individual channel summaries. The backend selects the 20 best overall ranks among the English-language candidates in roster.ts, including offline channels. It cannot guarantee the exact full-site top 20. Ranks are refreshed daily. A failure keeps the previous roster. Run `npm run refresh:roster` before starting for a manual refresh. The ranked preview persists in .local/preview-ranked. Set FICTIONAL_ONLY=1 for the offline fictional fixture with no ranking requests.
 
-In Twitch extension mode Helix resolves logins to user IDs and refreshes live data every minute. Those IDs identify stocks across rank changes. Ranked simulation uses logins. Dropped positions remain available to sell from Portfolio. Never reuse a rank as the key to a holding.
+In Twitch extension mode Helix resolves logins to user IDs and polls streams about every ten seconds while connected and every minute when idle. Those IDs identify stocks across rank changes. Ranked simulation uses logins. Dropped positions remain available to sell from Portfolio. Never reuse a rank as the key to a holding.
 
 ## Local multiplayer
 
@@ -98,7 +98,7 @@ This requests basic identity without email access. The local callback returns a 
 
 Additional settings are off by default. Review the open policy and deletion issues in PROGRESS.md before enabling them.
 
-- TWITCH_LISTINGS accepts a JSON mapping of existing fictional tickers to distinct Twitch user ID strings. The server resolves names and live audiences once per minute. Unmapped stocks remain simulated. Market status stays stale until the first complete refresh.
+- TWITCH_LISTINGS accepts a JSON mapping of existing fictional tickers to distinct Twitch user ID strings. Profiles refresh once per minute. Active audiences are polled every ten seconds. Unmapped stocks remain simulated. Market status stays stale until the first complete refresh.
 - TWITCH_PUBLIC_NAMES set to 1 permits the existing participation endpoint for signed-in players. Public rankings still require individual opt-in.
 - TWITCH_REWARDS set to 1 enables authenticated POST /playback. With opt-in, the extension reports playback state once per minute for mapped channels independently of the market window. The sampler requires an advancing live video with infinite duration. Real viewing eligibility remains unverified.
 
@@ -129,3 +129,9 @@ game.close()
 The default SQLite database is in memory. Pass a file path to Economy to persist sessions. Create each account once. Use a distinct request ID per trade or playback sample and reuse it on retries. Times are UTC epoch milliseconds. For TBuck orders, tbCents specifies exact cost or proceeds. Fractional quantities use one million lots per share. Selling by lots closes partial or complete positions. The older whole-share API remains available for compatibility.
 
 Economy settings and shared accounting live in ledger.ts. The standalone economy.ts adapter takes trusted simulation inputs. The Worker never accepts player IDs, prices or reward amounts as authoritative client inputs.
+
+## Beta 0.7.1
+
+Reload beta-extension and refresh Twitch. Enable Quick Buy to execute a preset immediately. Leave it off to preview the amount. Drag the chart or use its slider to browse history. The 10s view holds one hour. Twitch can repeat a viewer count across polls.
+
+Market cap uses a fixed illustrative supply of one million shares. Hourly turnover counts each fill once across accounts, with simulated volume identified separately. ATH starts from retained candles on upgrade and persists within the market round. Buyer photos use available Twitch profiles for your own and publicly participating accounts. Missing photos use fallback markers. Under Callouts, a position worth strictly over 1,000 TB on liquidation permits a 160-character post per stock every five minutes.

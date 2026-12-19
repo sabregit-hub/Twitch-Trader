@@ -22,7 +22,7 @@ if(beta){
   const manifest=JSON.parse(files['manifest.json'])
   manifest.name='Twitch Trader — Private Beta'
   manifest.description='Invite-only virtual streamer market. Includes simulated traders. No cash value.'
-  manifest.version='0.7.0'
+  manifest.version='0.7.1'
   manifest.host_permissions=[endpoint+'/*']
   manifest.content_security_policy.extension_pages="script-src 'self'; object-src 'none'; connect-src "+endpoint+' '+endpoint.replace('https:','wss:')+"; base-uri 'none'"
   files['manifest.json']=JSON.stringify(manifest,null,2)
