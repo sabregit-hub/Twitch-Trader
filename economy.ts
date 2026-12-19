@@ -1,0 +1,268 @@
+import { DatabaseSync } from 'node:sqlite'
+import { initial, flow, tick, type Stock } from './market.ts'
+
+const day = 86_400_000
+export const economy = {
+  startingCents: 1_000_000, cycleMs: day, rewardMs: 600_000,
+  rewardCents: 10_000, capCents: 300_000, maxGapMs: 75_000,
+  tradesPerSecond: 5,
+}
+
+type Position = { shares: number, cost: number }
+type Account = {
+  created: number, starting: number, cash: number, income: number,
+  positions: Record<string, Position>, anchor: number | null,
+  boundary: number | null, opening: number, openingIncome: number,
+  lastLive: number | null, progress: number, rewardDay: number, earned: number
+}
+type Order = { ticker: string } & (
+  { side: 'buy' | 'sell', shares: number, budget?: never } |
+  { side: 'buy', budget: number, shares?: never }
+)
+
+function safe(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw RangeError('Invalid amount')
+  return n
+}
+
+function key(s: string) {
+  if (typeof s !== 'string' || !s.length || s.length > 128 || s.includes('\0'))
+    throw Error('Invalid identifier')
+  return s
+}
+
+// Round the whole fill once, against the trader, never a rounded unit price.
+function fill(stock: Stock, signed: number) {
+  const result = flow(stock, signed)
+  const cents = result.execution * Math.abs(signed) * 100
+  const total = safe(signed > 0 ? Math.ceil(cents) : Math.floor(cents))
+  return { stock: result.stock, total }
+}
+
+function quote(stock: Stock, order: Order) {
+  if (order.side !== 'buy' && order.side !== 'sell') throw Error('Invalid side')
+  let shares = order.shares
+  if (order.budget !== undefined) {
+    if (order.side !== 'buy' || shares !== undefined) throw Error('Invalid budget order')
+    const budget = safe(order.budget)
+    let lo = 0, hi = 1
+    while (fill(stock, hi).total <= budget) hi *= 2
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (fill(stock, mid).total <= budget) lo = mid
+      else hi = mid
+    }
+    shares = lo
+  }
+  if (!shares || !safe(shares)) throw RangeError('Invalid quantity')
+  const { total, stock: next } = fill(stock, order.side === 'buy' ? shares : -shares)
+  if (!total) throw Error('Below currency precision')
+  return { next, shares, total, unitCents: total / shares }
+}
+
+// Local trusted engine. Times come from the host clock, never from an order.
+export class Economy {
+  #db: DatabaseSync
+  #clock: () => number
+  #rules: typeof economy
+
+  constructor(path = ':memory:', clock = Date.now, rules = economy) {
+    this.#rules = { ...rules }
+    for (const n of Object.values(rules)) if (!safe(n)) throw Error('Invalid rules')
+    this.#clock = clock
+    this.#db = new DatabaseSync(path, { timeout: 5000 })
+    this.#db.exec(`
+      CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS marks(seq INTEGER PRIMARY KEY, ticker TEXT, at INTEGER, data TEXT);
+      CREATE INDEX IF NOT EXISTS lookup ON marks(ticker,at,seq);
+      CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, id TEXT, request TEXT,
+        at INTEGER, kind TEXT, payload TEXT, receipt TEXT, UNIQUE(id,request));
+      CREATE INDEX IF NOT EXISTS recent ON events(id,kind,at);
+      CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY, at INTEGER);
+      INSERT OR IGNORE INTO timeline VALUES(1,0);
+    `)
+    this.#atomic(() => {
+      if (!this.#db.prepare('SELECT 1 FROM marks LIMIT 1').get())
+        for (const s of initial()) this.#mark(s, -1)
+    })
+  }
+
+  close() { if (this.#db.isOpen) this.#db.close() }
+
+  #atomic<T>(fn: (now: number) => T): T {
+    this.#db.exec('BEGIN IMMEDIATE')
+    try {
+      const now = safe(this.#clock())
+      const last = this.#db.prepare('SELECT at FROM timeline').get()!
+      if (now < Number(last.at)) throw Error('Clock moved backwards')
+      if (now > Number(last.at)) this.#db.prepare('UPDATE timeline SET at=?').run(now)
+      const result = fn(now)
+      this.#db.exec('COMMIT')
+      return result
+    } catch (e) {
+      this.#db.exec('ROLLBACK')
+      throw e
+    }
+  }
+
+  create(id: string) {
+    this.#atomic(now => {
+      const starting = this.#rules.startingCents
+      const account: Account = {
+        created: now, starting, cash: starting, income: 0, positions: {},
+        anchor: null, boundary: null, opening: starting, openingIncome: 0,
+        lastLive: null, progress: 0, rewardDay: -1, earned: 0
+      }
+      this.#db.prepare('INSERT INTO accounts VALUES(?,?)').run(key(id), JSON.stringify(account))
+    })
+  }
+
+  #mark(s: Stock, at: number) {
+    this.#db.prepare('INSERT INTO marks(ticker,at,data) VALUES(?,?,?)')
+      .run(s.ticker, at, JSON.stringify(s))
+  }
+
+  #stock(ticker: string, before = Number.MAX_SAFE_INTEGER): Stock {
+    const row = this.#db.prepare(`SELECT data FROM marks WHERE ticker=? AND at<?
+      ORDER BY at DESC,seq DESC LIMIT 1`).get(key(ticker), before)
+    if (!row) throw Error('Unknown stock')
+    return JSON.parse(String(row.data))
+  }
+
+  // Local simulation input only.
+  advance(ticker: string, shock: number, viewers?: number) {
+    this.#atomic(now => this.#mark(tick(this.#stock(ticker), shock, viewers), now))
+  }
+
+  estimate(order: Order) {
+    const { shares, total, unitCents } = quote(this.#stock(order.ticker), order)
+    return { shares, total, unitCents }
+  }
+
+  #positions(a: Account, before?: number) {
+    return Object.entries(a.positions).map(([ticker, p]) => {
+      const value = fill(this.#stock(ticker, before), -p.shares).total
+      return { ticker, ...p, averageCents: p.cost / p.shares, value, pnl: value - p.cost }
+    })
+  }
+
+  #account(id: string, now: number): Account {
+    const row = this.#db.prepare('SELECT data FROM accounts WHERE id=?').get(key(id))
+    if (!row) throw Error('Unknown account')
+    const a: Account = JSON.parse(String(row.data))
+    if (a.anchor !== null) {
+      const boundary = now - ((now - a.anchor) % this.#rules.cycleMs)
+      // Every mutation loads the account first. Until that first mutation
+      // cash and holdings still equal the values at the latest boundary.
+      if (boundary !== a.boundary) {
+        a.boundary = boundary
+        a.openingIncome = a.income
+        a.opening = safe(this.#positions(a, boundary).reduce((v, p) => v + p.value, a.cash))
+      }
+    }
+    return a
+  }
+
+  portfolio(id: string) {
+    return this.#atomic(now => {
+      const a = this.#account(id, now)
+      const positions = this.#positions(a)
+      const equity = safe(positions.reduce((v, p) => v + p.value, a.cash))
+      const unrealised = positions.reduce((v, p) => v + p.pnl, 0)
+      const allTime = equity - safe(a.starting + a.income)
+      const capital = safe(a.opening + (a.income - a.openingIncome))
+      const daily = equity - capital
+      const resetAt = a.boundary === null ? null : a.boundary + this.#rules.cycleMs
+      return { created: a.created, cash: a.cash, income: a.income, positions, equity,
+        realised: allTime - unrealised, unrealised, allTime, daily,
+        dailyPercent: capital ? daily / capital * 100 : null,
+        anchor: a.anchor, boundary: a.boundary, opening: a.opening,
+        resetAt, remainingMs: resetAt === null ? null : resetAt - now }
+    })
+  }
+
+  #apply<T>(id: string, request: string, kind: string, payload: string,
+            fn: (a: Account, now: number) => T): T {
+    return this.#atomic(now => {
+      const old = this.#db.prepare('SELECT * FROM events WHERE id=? AND request=?')
+        .get(key(id), key(request))
+      if (old) {
+        if (old.kind !== kind || old.payload !== payload) throw Error('Request conflict')
+        return JSON.parse(String(old.receipt))
+      }
+      const account = this.#account(id, now)
+      const receipt = fn(account, now)
+      this.#db.prepare('UPDATE accounts SET data=? WHERE id=?').run(JSON.stringify(account), id)
+      this.#db.prepare('INSERT INTO events(id,request,at,kind,payload,receipt) VALUES(?,?,?,?,?,?)')
+        .run(id, request, now, kind, payload, JSON.stringify(receipt))
+      return receipt
+    })
+  }
+
+  trade(id: string, request: string, order: Order) {
+    const { ticker, side, shares, budget } = order
+    const payload = JSON.stringify([ticker, side, shares, budget])
+    return this.#apply(id, request, 'trade', payload, (a, now) => {
+      const recent = this.#db.prepare("SELECT count(*) AS n FROM events WHERE id=? AND kind='trade' AND at>?")
+        .get(id, now - 1000)!
+      if (Number(recent.n) >= this.#rules.tradesPerSecond) throw Error('Trade rate exceeded')
+      const q = quote(this.#stock(ticker), order)
+      const p = a.positions[ticker] ?? { shares: 0, cost: 0 }
+      if (a.anchor === null) {
+        a.anchor = a.boundary = now
+        a.opening = a.cash
+        a.openingIncome = a.income
+      }
+      let realised = 0
+      if (side === 'buy') {
+        if (a.cash < q.total) throw Error('Insufficient cash')
+        a.cash -= q.total
+        p.shares = safe(p.shares + q.shares)
+        p.cost = safe(p.cost + q.total)
+        a.positions[ticker] = p
+      } else {
+        if (p.shares < q.shares) throw Error('Insufficient holdings')
+        // Allocate nearest cent from pooled cost. The final sale consumes all residual basis.
+        const basis = Number((BigInt(p.cost) * BigInt(q.shares) + BigInt(p.shares) / 2n) / BigInt(p.shares))
+        realised = q.total - basis
+        p.cost -= basis
+        p.shares -= q.shares
+        if (!p.shares) delete a.positions[ticker]
+        a.cash = safe(a.cash + q.total)
+      }
+      this.#mark(q.next, now)
+      return { request, at: now, ticker, side, shares: q.shares, total: q.total,
+        unitCents: q.unitCents, realised, cash: a.cash }
+    })
+  }
+
+  // Trusted eligibility samples for one account, shared across playback tabs.
+  heartbeat(id: string, request: string, livePlaying: boolean) {
+    if (typeof livePlaying !== 'boolean') throw Error('Invalid playback')
+    return this.#apply(id, request, 'view', String(livePlaying), (a, now) => {
+      const r = this.#rules
+      const today = Math.floor(now / day)
+      const cappedYesterday = today !== a.rewardDay && a.earned >= r.capCents
+      if (today !== a.rewardDay) {
+        a.rewardDay = today
+        a.earned = 0
+      }
+      const elapsed = a.lastLive === null ? 0 : now - Math.max(a.lastLive, cappedYesterday ? today * day : 0)
+      if (livePlaying && a.lastLive !== null && now - a.lastLive <= r.maxGapMs)
+        a.progress = safe(a.progress + elapsed)
+      a.lastLive = livePlaying ? now : null
+      const amount = Math.min(Math.floor(a.progress / r.rewardMs) * r.rewardCents, r.capCents - a.earned)
+      a.progress = a.earned + amount >= r.capCents ? 0 : a.progress % r.rewardMs
+      a.earned += amount
+      a.income = safe(a.income + amount)
+      a.cash = safe(a.cash + amount)
+      return { at: now, amount, income: a.income, progressMs: a.progress }
+    })
+  }
+
+  history(id: string) {
+    return this.#db.prepare('SELECT kind,request,receipt FROM events WHERE id=? ORDER BY seq')
+      .all(key(id)).map(row => ({ kind: row.kind, request: row.request, ...JSON.parse(String(row.receipt)) }))
+      .filter(row => row.kind === 'trade' || row.amount > 0)
+  }
+}
