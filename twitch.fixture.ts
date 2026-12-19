@@ -12,6 +12,7 @@ export const script = buildSync({ bundle:true, write:false, format:'esm', target
       const data = value => Response.json(value)
       if (url.origin === 'https://id.twitch.tv') {
         if (url.pathname === '/oauth2/token') {
+          if(globalThis.overlap) await new Promise(resolve=>setTimeout(resolve,75))
           if (init.body.get('client_secret') !== 'fixture-secret') return new Response(null,{status:400})
           return data({access_token:'provider-token',expires_in:3600})
         }
@@ -42,6 +43,12 @@ export const script = buildSync({ bundle:true, write:false, format:'esm', target
       async fetch(req) {
         now += Number(req.headers.get('test-ms'))
         mode = req.headers.get('test-mode') || ''
+        if(globalThis.overlap && req.url==='https://internal.invalid/check-feed'){
+          const scheduled=this.alarm()
+          const check=await super.fetch(req)
+          await scheduled
+          return check
+        }
         if (req.headers.has('test-tick')) await this.alarm()
         return super.fetch(req)
       }

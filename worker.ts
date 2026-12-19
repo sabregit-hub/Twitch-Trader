@@ -153,10 +153,17 @@ export class Market {
     }
   }
 
+  #refreshing?:Promise<void>
   async alarm() {
     if (this.env.PAUSED) return
     const now = Date.now()
     await this.ctx.storage.setAlarm(now + interval)
+    // An overdue alarm can race the launcher's first feed check after a restart.
+    // Schedule the next tick even if this invocation joins an existing refresh.
+    return this.#refreshing ??= this.#refreshMarket(now).finally(()=>{this.#refreshing=undefined})
+  }
+
+  async #refreshMarket(now:number) {
     const {PROBE,ROSTER}=this.env
     const extra=PROBE && now<PROBE.until && ROSTER && !ROSTER.includes(PROBE.login)?PROBE.login:undefined
     const samples = this.env.DEMO && this.frames.latest().frame.at < Math.floor(now/60000)*60000

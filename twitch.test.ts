@@ -297,3 +297,17 @@ test('temporary live listing refreshes alongside all 20 stocks and expires witho
   assert.equal(end.channels.T123,undefined)
   assert.deepEqual(end.stocks.map((s:{ticker:string})=>s.ticker),roster.map(s=>'T'+s.slice(1)))
 })
+
+test('launcher waits for an overlapping scheduled Helix refresh and preserves provider errors',async t=>{
+  const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
+  for(const secret of [cfg.secret,'wrong-secret']){
+    const dir=mkdtempSync(join(tmpdir(),'check-overlap-'))
+    const server=start({},dir,false,0,'globalThis.overlap=true;globalThis.fixtureStart=1900000000000;\n'+script,
+      {client:cfg.client,secret,redirect:callback},false,roster)
+    try{
+      const result=await checkFeed(server)
+      if(secret===cfg.secret) assert.deepEqual(result,{count:20,live:1})
+      else assert.match(result.error??'',/rejected the credentials/)
+    }finally{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})}
+  }
+})

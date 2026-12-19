@@ -1,3 +1,9 @@
+# Phase 7 — live startup race fixed
+
+Reproduced "Twitch feed unavailable" with valid fixture credentials when an alarm was already fetching Helix. The startup check now waits for the in-flight update while keeping the next alarm scheduled. All 10 Twitch tests and strict type checks passed, including the overlapping valid and rejected credential cases. No real credential was read. The local ledger had one linked account with no trades. App-secret rotation can change the account lookup key.
+
+**Next task.** Retry Start-Twitch.cmd with the latest matching secret. Confirm real startup and the still-queued Forsen probe before reporting a live result.
+
 # Phase 7 — resize controls, stock rankings and temporary live probe
 
 Window resizing now supports all sides and corners. The chart activity bar includes Top traders (realised plus open position P&L on this ticker) and Holders (current share count). Account names remain opt-in. Private users see only their own unranked row alongside public results. No changes to public-name defaults.
