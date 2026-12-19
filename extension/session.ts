@@ -1,8 +1,9 @@
-import { backend, callback } from './config.ts'
+import { backend } from './config.ts'
 
 type Session={player:string,token:string,expires:number,watch:boolean}
 export const embedded=location.protocol==='chrome-extension:'
 export const origin=embedded?backend:location.origin
+const callback=embedded?chrome.identity.getRedirectURL('twitch'):''
 const nonce=location.hash.slice(1)
 let verified=false
 

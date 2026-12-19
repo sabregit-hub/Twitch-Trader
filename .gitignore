@@ -8,3 +8,5 @@ Twitch-Trader.zip
 *.secrets.json
 beta-extension/
 Twitch-Trader-Beta.zip
+
+/store/

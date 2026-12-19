@@ -1,3 +1,9 @@
+# Private Chrome Web Store preparation — 0.7.2 draft
+
+Owner session showed live audience changes and bot turnover. Exact per-tick attribution and sustained capacity remain unverified. Built store/Upload.zip with icons, no development key and a runtime OAuth redirect. Listing-kit.zip contains simulated screenshots, promo, privacy draft and submission instructions. Strict checks and both MV3 tests passed. Extracted store ZIP launched in Chrome for Testing and generated the correct test redirect. No dashboard upload, submission or deployment.
+
+Next task is to obtain the draft item ID. Pair the authorised origin and redirect end-to-end while retaining unpacked beta access. Resolve reviewer access, privacy hosting, deletion, data permissions and tester eligibility before review. Keep the existing two-socket limit.
+
 # Phase 7 — private beta 0.7.1
 
 Deployed Worker 8f770796 with the existing invite list, bots and ledger. Built beta-extension and ZIP. Increased bounded viewer momentum. Added shared 10s polling and candles, market-wide hourly TB turnover, indicative cap, persistent ATH, Twitch photos, buyer markers, chart navigation, optional instant buys and holder callouts.
