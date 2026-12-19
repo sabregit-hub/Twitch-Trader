@@ -1,4 +1,10 @@
-# Phase 7 — private live integration awaiting app credentials
+# Phase 7 — private Twitch session verified, positive viewer sample pending
+
+The owner ran the private launcher and completed OAuth. Verified the OAuth-only backend configuration, linked account, portfolio and Connected market in Brave. All 20 displayed tickers, prices and statuses matched the same SQLite frame. Read-only checks across 27 frames and multiple refresh windows found a maximum 10.38 s tick gap and four completed minute candles. An independent public status check (api.ivr.fi) agreed on all 20 Twitch IDs and offline statuses and identified a separate live channel also visible on Twitch. No transactions, account changes or launcher edits made. Rewards and public names remain disabled.
+
+**Next task.** Check a listed live channel through two one-minute samples, comparing its displayed viewer counts with the pricing input and Twitch. Reconnect and revocation testing remain separate. Keep the provider, privacy and market integrity gates below before any deployment.
+
+# Phase 7 — private live integration setup (earlier)
 
 Start-Twitch.cmd collects the ID and masked secret for a single Windows session via standard input. The server checks Helix users and live status for 20 ranked channels before declaring readiness. The private launcher leaves public names and viewing rewards off. Loopback only. The preview was stopped to free port 8787.
 
