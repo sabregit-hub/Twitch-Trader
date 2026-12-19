@@ -21,7 +21,7 @@ export function preview() {
     bundle: true, minify: true, write: false, target: 'es2024' }).outputFiles[0].text
   const font = readFileSync(new URL('./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', import.meta.url)).toString('base64')
   return { html: read('./ui/index.html'), js, css: read('./ui/style.css').replace('FONT_DATA',font),
-    licenses: read('./node_modules/lightweight-charts/LICENSE') + '\n' + read('./node_modules/@fontsource-variable/inter/LICENSE') }
+    licenses: read('./node_modules/@fontsource-variable/inter/LICENSE') }
 }
 
 function options(users: Record<string,string>, path: string, paused = false, port = 0, script = bundle(), twitch?: TwitchConfig, demo = false, roster?:string[]):ConstructorParameters<typeof Miniflare>[0] {

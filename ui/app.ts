@@ -1,4 +1,4 @@
-import { createChart, createSeriesMarkers, CandlestickSeries, PriceScaleMode, type UTCTimestamp } from 'lightweight-charts'
+import { createChart } from './chart.ts'
 import type { Ledger } from '../ledger.ts'
 import { lotsPerShare } from '../market.ts'
 import { embedded, origin, authorizeFrame, extensionSession, rememberChannels } from '../extension/session.ts'
@@ -40,15 +40,7 @@ let sell = false, submitting = false, quoteID = 0, quoteTimer = 0
 let pending: { request:string, order: ReturnType<typeof order> } | undefined
 let bars:Candle[] = [], minutes = 1, lastChart = '', feed='Trades', showMarkers=true
 let recentTrades:Trade[] = [], mine:Trade[] = []
-const green = '#00ad8b', red = '#ec264c'
-const chart = createChart($('#chart'), {
-  autoSize:true, layout:{ background:{color:'transparent'},textColor:'#9a9aaf',fontFamily:'Inter, sans-serif',fontSize:11 },
-  grid:{ vertLines:{color:'#222428'},horzLines:{color:'#222428'} },
-  timeScale:{timeVisible:true,secondsVisible:false,borderColor:'#333341'},
-  rightPriceScale:{borderColor:'#292a31',scaleMargins:{top:.14,bottom:.08}}
-})
-const candles = chart.addSeries(CandlestickSeries,{upColor:green,downColor:red,wickUpColor:green,wickDownColor:red,borderVisible:false})
-const markers = createSeriesMarkers(candles,[])
+const chart=createChart($('#chart'),ohlc)
 
 class Rejected extends Error {}
 async function api<T>(path:string, data?:unknown, retry=true):Promise<T> {
@@ -162,11 +154,6 @@ function ohlc(c?:Omit<Candle,'at'|'volume'>) {
   html('ohlc',ticker+' / TB · '+minutes+'m  <span class="'+(c.close>=c.open?'up':'down')+'">'+
     ['O','H','L','C'].map((x,i)=>x+' '+[c.open,c.high,c.low,c.close][i].toFixed(2)).join('  ')+'</span>')
 }
-chart.subscribeCrosshairMove(p=>{
-  const c=p.seriesData.get(candles)
-  if(c && 'open' in c) ohlc(c)
-  else ohlc(candles.data().at(-1) as Candle|undefined)
-})
 function draw() {
   if(!bars.length) return
   const grouped = new Map<number,Candle>()
@@ -176,18 +163,17 @@ function draw() {
     if (!c) grouped.set(at,{...b})
     else { c.high = Math.max(c.high,b.high); c.low = Math.min(c.low,b.low); c.close = b.close }
   }
-  candles.setData([...grouped].map(([time,c])=>({...c,time:time as UTCTimestamp})))
-  ohlc([...grouped.values()].at(-1))
-  const seen=new Set<string>()
-  markers.setMarkers(showMarkers?[...recentTrades].reverse().flatMap(r=>{
-    const time=Math.floor(r.at/(minutes*60000))*minutes*60 as UTCTimestamp
-    if(!grouped.has(time)||seen.has(time+r.side)) return []
-    seen.add(time+r.side)
-    const buy=r.side==='buy'
-    return [{ time, position:buy?'belowBar' as const:'aboveBar' as const,
-      color:buy?'#32e4b6':'#ff416c',shape:'circle' as const,size:.65,text:buy?'B':'S' }]
-  }):[])
-  if(lastChart!==ticker+minutes) { chart.timeScale().fitContent(); lastChart=ticker+minutes }
+  const key=ticker+':'+minutes
+  const data=[...grouped].map(([time,c])=>({...c,time,buy:false,sell:false}))
+  if(showMarkers) {
+    const byTime=new Map(data.map(c=>[c.time,c]))
+    for(const r of recentTrades){
+      const bar=byTime.get(Math.floor(r.at/(minutes*60000))*minutes*60)
+      if(bar) bar[r.side==='buy'?'buy':'sell']=true
+    }
+  }
+  chart.update(data,lastChart!==key)
+  lastChart=key
   const volume=bars.filter(b=>b.at>frame!.minute-3600000).reduce((sum,b)=>sum+b.volume,0)
   $('#volume').textContent = '1h volume · '+Number(volume.toFixed(6))+(volume===1?' share':' shares')
 }
@@ -305,8 +291,8 @@ function navigate(dest:string, stock?:string) {
   if(submitting || (pending && dest==='Trade' && stock && stock!==ticker)) return
   if(dest==='Trade' && !frame?.stocks.length) return
   if(stock && stock!==ticker) {
-    recentTrades=[]; mine=[]; markers.setMarkers([]); $('#ohlc').textContent=''; $('#flow').textContent=''
-    ticker=stock; bars=[]; candles.setData([]); lastChart=''; amount.value='10'
+    recentTrades=[]; mine=[]; chart.update([],true); $('#ohlc').textContent=''; $('#flow').textContent=''
+    ticker=stock; bars=[]; lastChart=''; amount.value='10'
     sell=false; percentage=false; unit.textContent='TBucks'; select('#sides','Buy')
     $('#recent').textContent=''; $('#feedback').textContent=''; $('#volume').textContent=''
   }
@@ -485,15 +471,15 @@ narrow.onchange=()=>quickVisibility(!narrow.matches)
 toggle('#toggle',quickVisibility)
 $('#grip button').onclick=()=>$('#toggle').click()
 toggle('#markers',on=>{showMarkers=on;draw()})
-toggle('#log',on=>chart.priceScale('right').applyOptions({mode:on?PriceScaleMode.Logarithmic:PriceScaleMode.Normal}))
-toggle('#cursor',on=>chart.applyOptions({crosshair:{vertLine:{visible:on,labelVisible:on},horzLine:{visible:on,labelVisible:on}}}))
-function fit(){chart.timeScale().fitContent();chart.priceScale('right').applyOptions({autoScale:true})}
+toggle('#log',chart.log)
+toggle('#cursor',chart.cursor)
+const fit=chart.fit
 $('#fit').onclick=fit
-$('#auto').onclick=()=>chart.priceScale('right').applyOptions({autoScale:true})
+$('#auto').onclick=fit
 $('#expand').onclick=()=>{document.body.classList.toggle('expanded');requestAnimationFrame(fit)}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('expanded')})
 for(const [key,offset] of [['plus',1.35],['minus',.75]] as const) {
-  $('#'+key).onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(2,Math.min(60,chart.timeScale().options().barSpacing*offset))})
+  $('#'+key).onclick=()=>chart.zoom(offset)
 }
 grip.onpointerdown=e=>{
   if((e.target as HTMLElement).closest('button')) return

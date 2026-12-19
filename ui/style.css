@@ -78,7 +78,7 @@ button.marketRow:hover,tbody tr:hover{background:#1d1e2a}
 .live.on:before{width:5px;height:5px;margin:0 5px 2px 0}
 .empty{text-align:center;color:var(--muted);margin:0;padding:48px 20px;border-top:1px solid var(--line)}
 footer{color:var(--muted);font-size:12px;margin:24px auto 40px;gap:12px}
-footer a,.credit a{color:inherit}
+footer a{color:inherit}
 .switch{display:flex;background:#0c0d15;padding:4px;border-radius:9px}
 .switch button{flex:1;color:#abaebf;font-weight:580;padding:9px 17px;border-radius:6px}
 .switch button.active{color:white;background:#37314f}
@@ -136,7 +136,7 @@ td .name{text-transform:none}
   .totals>div>div:not(.line),.totals .daily>div{font-size:20px!important}.totals{padding:14px}
   .totals .daily strong+strong{display:block;margin:0}
   th,td{padding:12px;font-size:12px}.switch button{padding:8px 11px}
-  .credit{font-size:9px}.identity b{font-size:13px}footer{font-size:10px}
+  .chartBar{font-size:9px}.identity b{font-size:13px}footer{font-size:10px}
 }
 
 /* Dense stock workspace */
@@ -167,18 +167,18 @@ td .name{text-transform:none}
 #expand{margin-left:auto}
 #periods{display:flex;gap:8px}
 #periods button{padding:4px 8px;border-radius:4px}
-#periods .active,.tools button[aria-pressed=true],.credit button[aria-pressed=true]{background:#252b3c;color:#88aaff}
-.intervals button:hover,.credit button:hover,.tools button:hover,#feeds button:hover{color:#91b4ff}
+#periods .active,.tools button[aria-pressed=true],.chartBar button[aria-pressed=true]{background:#252b3c;color:#88aaff}
+.intervals button:hover,.chartBar button:hover,.tools button:hover,#feeds button:hover{color:#91b4ff}
 .intervals button[aria-pressed=false]{color:var(--muted)}
 #canvas{height:clamp(370px,51vh,770px);position:relative;display:flex;overflow:hidden}
-#chart{flex:1;min-width:0;margin:0}
+#chart canvas{display:block;width:100%;height:100%;position:absolute;touch-action:none;cursor:crosshair}#chart{position:relative;flex:1;min-width:0;margin:0}
 .tools{width:44px;display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:10px;border-right:1px solid var(--line)}
 .tools button,#expand{display:grid;place-items:center}
 .tools button{width:31px;height:32px;color:#c2c5d2;border-radius:5px}
 #ohlc{position:absolute;top:9px;left:57px;pointer-events:none;z-index:2;white-space:pre;font-weight:520;font-size:12px;background:#101114b5}
 #ohlc span{font-size:11px}
 #quick{position:absolute;left:9%;top:18%;width:294px;z-index:3;background:#18181e;border:1px solid #363742;border-radius:7px;box-shadow:0 6px 18px #0003}
-#grip,#feeds,.credit,.orderTitle,.amount,#qstats,#flow,.metrics,#sizes,#qbuy,#qsell{display:flex;align-items:center}
+#grip,#feeds,.chartBar,.orderTitle,.amount,#qstats,#flow,.metrics,#sizes,#qbuy,#qsell{display:flex;align-items:center}
 #grip{height:37px;gap:10px;padding:0 12px;border-bottom:1px solid #30313a;cursor:move;touch-action:none;color:#d1d1dc;font-weight:600;user-select:none}
 #grip span{color:#9194a4;font-size:19px}
 #grip button{font-size:20px;margin-left:auto;color:#b1b3c1}
@@ -195,10 +195,10 @@ td .name{text-transform:none}
 #qstats small,.metrics small{font-size:10px}
 #qstats>div,.metrics>div{flex:auto}
 #qstats>div+div,.metrics>div+div{border-left:1px solid #2f3038}
-.credit{padding:0 12px;gap:12px;font-size:12px;height:34px;border-bottom:1px solid var(--line);border-top:1px solid var(--line)}
-.credit a{font-size:10px;color:var(--muted)}
+.chartBar{padding:0 12px;gap:12px;font-size:12px;height:34px;border-bottom:1px solid var(--line);border-top:1px solid var(--line)}
+
 #utc{margin-left:auto}
-.credit button{padding:4px 6px;border-radius:4px}
+.chartBar button{padding:4px 6px;border-radius:4px}
 #feeds{gap:24px;height:42px;padding:0 16px;border-block:1px solid var(--line)}
 #feeds button{height:100%;font-weight:550;color:#999fb2}
 #feeds .active{border-bottom:2px solid white;color:white}
@@ -247,7 +247,7 @@ td .name{text-transform:none}
 @media(max-width:960px){
   #quick{top:5%;left:6%}
   .tools{display:none}#ohlc{left:10px;font-size:11px}
-  .credit a{font-size:9px}.credit{gap:5px}
+  .chartBar{gap:5px}
   .terminal .top{padding-top:8px}
   #periods{gap:0}.intervals{font-size:11px}
 }
@@ -264,7 +264,7 @@ td .name{text-transform:none}
   #volume{display:none}
 }
 @media(max-width:500px){
-  .credit a{max-width:45%;font-size:8px}
+
   #instrument{gap:14px}#instrument .price{font-size:15px}
   #instrument .avatar{width:28px;height:28px}
   .intervals{overflow:auto;white-space:nowrap}

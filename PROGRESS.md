@@ -1,3 +1,7 @@
+# Phase 6 update — original chart
+
+Replaced the third-party chart and attribution with an original Canvas renderer for both preview and MV3. Preserved the dense trading layout, candles, OHLC, crosshair, zoom, pan, log scale and player markers. The Inter font licence remains bundled. Type checks, Edge workflow with candle pixel and interaction checks, and Chrome extension fixture passed. Rebuilt ZIP and checked package for TradingView and Axiom references. Phase 7 remains on hold pending the integration checks below.
+
 # Phase 6 complete — local Chrome package
 
 Built chrome-extension and Twitch-Trader.zip from the existing terminal. MV3 bundles the UI, chart library, font and licences locally. The isolated content script adds matching line graph buttons to Twitch navigation and player controls. One tab-bound extension frame supports channel selection, dragging, resizing, minimising, restoring and closing. It handles navigation, replaced controls and fullscreen container changes. Local storage retains geometry. Closing the frame releases its market socket.
