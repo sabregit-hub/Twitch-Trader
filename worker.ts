@@ -6,7 +6,7 @@ import { initial } from './market.ts'
 import { channels } from './demo.ts'
 import { extensionId, callback } from './extension/config.ts'
 
-type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[],
+type Env = { MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -157,10 +157,14 @@ export class Market {
     if (this.env.PAUSED) return
     const now = Date.now()
     await this.ctx.storage.setAlarm(now + interval)
+    const {PROBE,ROSTER}=this.env
+    const extra=PROBE && now<PROBE.until && ROSTER && !ROSTER.includes(PROBE.login)?PROBE.login:undefined
     const samples = this.env.DEMO && this.frames.latest().frame.at < Math.floor(now/60000)*60000
-      ? this.simulated(now) : await this.audience?.refresh(this.env.ROSTER)
-    if (!this.audience || this.audience.current)
-      this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples))
+      ? this.simulated(now) : await this.audience?.refresh(extra?[...ROSTER!,extra]:ROSTER)
+    if (!this.audience || this.audience.current) {
+      const comparison=this.ctx.storage.transactionSync(() => this.frames.advance(Date.now(), samples,extra))
+      if(comparison) console.log('Helix price check',comparison)
+    }
     this.broadcast()
     await this.identity?.sweep()
     if (now - this.reportedAt >= 60000) {
@@ -214,11 +218,37 @@ export class Market {
     return json(receipt)
   }
 
+  publicName(id:string){
+    if(!id.startsWith('tw-')) return id
+    if(this.env.TWITCH?.publicNames) return this.identity?.name(id)
+  }
+
+  stockBoard(ticker:string, viewer:string, holders:boolean) {
+    const totals=this.sql.exec(`SELECT e.id, p.id AS opted, count(*) fills,
+      sum(json_extract(e.receipt,'$.realised')) realised,
+      sum(CASE WHEN json_extract(e.receipt,'$.side')='buy' THEN json_extract(e.receipt,'$.total') ELSE 0 END) bought,
+      sum(CASE WHEN json_extract(e.receipt,'$.side')='sell' THEN json_extract(e.receipt,'$.total') ELSE 0 END) sold
+      FROM events e LEFT JOIN participants p ON p.id=e.id
+      WHERE e.kind='trade' AND json_extract(e.receipt,'$.ticker')=? AND (p.id IS NOT NULL OR e.id=?)
+      GROUP BY e.id`,ticker,viewer).toArray()
+    const rows=totals.flatMap(r=>{
+      const id=String(r.id), name=r.opted?this.publicName(id):undefined
+      if(!name && id!==viewer) return []
+      const pos=this.ledger.portfolio(id).positions.find(p=>p.ticker===ticker)
+      if(holders && !pos) return []
+      return [{name:name??'You (private)',private:!name,fills:Number(r.fills),
+        bought:Number(r.bought),sold:Number(r.sold),shares:pos?.shares??0,value:pos?.value??0,
+        average:pos?.averageCents??0,unrealised:pos?.pnl??0,pnl:Number(r.realised)+(pos?.pnl??0)}]
+    })
+    const key=holders?'shares':'pnl'
+    return rows.sort((a,b)=>Number(a.private)-Number(b.private)||b[key]-a[key]||a.name.localeCompare(b.name))
+  }
+
   rankings() {
     const entries = this.sql.exec('SELECT id FROM participants ORDER BY id').toArray()
       .flatMap(({ id }) => {
-        const name = String(id).startsWith('tw-') ? this.identity?.name(String(id)) : id
-        if (!name || (name !== id && !this.env.TWITCH?.publicNames)) return []
+        const name=this.publicName(String(id))
+        if (!name) return []
         const p = this.ledger.portfolio(String(id))
         return [{ id: name, equity: p.equity, allTime: p.allTime, daily: p.daily }]
       })
@@ -284,7 +314,9 @@ export class Market {
               sum(json_extract(receipt,'$.total')) amount, sum(json_extract(receipt,'$.shares')) shares
               FROM events WHERE kind='trade' AND at>? AND json_extract(receipt,'$.ticker')=? GROUP BY side`,
               now-300000,ticker).toArray()
-            return json({p,lines,history,series,recent:{trades,totals}})
+            const section=url.searchParams.get('stockBoard')
+            const board=section==='traders'||section==='holders'?this.stockBoard(ticker,id,section==='holders'):undefined
+            return json({p,lines,history,series,recent:{trades,totals},board})
           }
           case '/candles': return json(this.frames.history(url.searchParams.get('ticker') ?? ''))
           case '/leaderboard': return json(this.rankings())

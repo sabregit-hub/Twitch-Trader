@@ -11,9 +11,13 @@ The local beta preview provides a local Chrome Manifest V3 extension and a four-
 1. Keep the local backend running at http://127.0.0.1:8787. If stopped, run `npm start` from the repository after installing dependencies.
 2. Open `chrome://extensions` in Chrome and turn on Developer mode. Choose **Load unpacked** and select the **chrome-extension** directory containing manifest.json. If using Twitch-Trader.zip, extract it first.
 3. Reload existing Twitch tabs. Click the line graph on the top navigation bar or hover over a stream and click it beside the player controls. A listed channel opens its Trade view. Other pages open Market.
-4. Drag the title bar, resize from the lower right and use the title bar buttons to minimise, restore or close. The browser saves the last size and position.
+4. Drag the title bar, resize from any edge or corner and use the title bar buttons to minimise, restore or close. The browser saves the last size and position.
 
 This is a development build. It needs the local server and does not use a hosted service. The default extension uses Luna's simulated account. The SIM badge means viewer counts and prices are simulated even when streamer names are real. No real viewing rewards or Twitch login are active by default.
+
+Under the chart, Top traders ranks the selected stock by all-time realised profit plus current position P&L at estimated liquidation value. Holders ranks open positions by shares. The tables show opted-in users and your own unranked private row. Public Twitch names remain disabled in the private launcher.
+
+For a one-session live check, a single Twitch login in .local/test-channel adds a 21st channel on the next ranked Twitch startup. A successful check consumes the file. The temporary listing expires on the first successful Helix refresh after 15 minutes or on restart. Existing positions become sell-only. Helix price check prints the TB difference versus an unchanged audience with identical market noise and holdings. The first sample sets a baseline.
 
 ## Local beta checks
 
@@ -34,7 +38,7 @@ npm run build:extension
 npm start
 ```
 
-The UI test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER to chrome to use installed Chrome instead. For the extension test, stop the preview to free port 8787, run `npx playwright-core install chromium --no-shell` once and run `npm run test:extension`. The test uses a disposable Chrome for Testing profile, an intercepted Twitch fixture and a temporary database. Rebuild after code changes and reload the extension. Packaging uses Windows tar.exe or zip on other systems.
+The UI test uses installed Microsoft Edge in headless mode. Set TRADER_BROWSER to chrome to use installed Chrome instead. For the extension test, run `npx playwright-core install chromium --no-shell` once and run `npm run test:extension`. The test uses a disposable Chrome for Testing profile, a local package copy pointed at a disposable port, an intercepted Twitch fixture and a temporary database. Rebuild after code changes and reload the extension. Packaging uses Windows tar.exe or zip on other systems.
 
 ## Streamer selection
 

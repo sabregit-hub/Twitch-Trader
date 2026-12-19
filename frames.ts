@@ -86,7 +86,7 @@ export class Frames implements MarketStore {
     this.#sql.exec('INSERT INTO frames(at,data) VALUES(?,?)', f.at, JSON.stringify(f))
   }
 
-  #update(now: number, trade?: Stock, samples?: Record<string,Channel>) {
+  #update(now: number, trade?: Stock, samples?: Record<string,Channel>, probe?:string) {
     const { frame: f } = this.latest()
     if (now < f.at) throw Error('Clock moved backwards')
     if (bar(now) !== bar(f.at)) {
@@ -102,18 +102,26 @@ export class Frames implements MarketStore {
       const templates=initial()
       f.listed=Object.keys(samples)
       const active=f.listed.map((ticker,i)=>existing.get(ticker)?.s??{
-        ...templates[i],ticker,normal:samples[ticker].viewers||templates[i].normal
+        ...templates[i%templates.length],ticker,normal:samples[ticker].viewers||templates[i%templates.length].normal
       })
       f.stocks=[...active,...f.stocks.filter(s=>s.netShares>0&&!f.listed!.includes(s.ticker))]
       f.candles=f.stocks.map(s=>existing.get(s.ticker)?.c??open(s))
     }
+    let comparison:{login:string,viewers:number,price:number,previousViewers:number,viewerEffectTB:number|null}|undefined
     const random = crypto.getRandomValues(new Uint32Array(f.stocks.length))
     f.stocks = f.stocks.map((s, i) => {
       if (trade && s.ticker !== trade.ticker) return s
       const channel = samples?.[s.ticker]
       // The pricing model reserves zero for offline. Keep the actual count in the feed.
       const viewers = channel ? (channel.live ? Math.max(1, channel.viewers) : 0) : undefined
-      const next = trade ?? tick(s, random[i] / 2147483648 - 1, viewers)
+      const shock=random[i] / 2147483648 - 1
+      const next = trade ?? tick(s,shock,viewers)
+      if(probe && channel?.login===probe){
+        // Same starting position, noise and baseline, changing only the new audience sample.
+        const effect=channel.live && s.viewers>0 ? price(next)-price(tick(s,shock,s.viewers)) : null
+        comparison={login:probe,viewers:channel.viewers,previousViewers:s.viewers,price:price(next),
+          viewerEffectTB:effect}
+      }
       const c = f.candles[i]
       c.close = price(next)
       c.high = Math.max(c.high, c.close)
@@ -124,10 +132,11 @@ export class Frames implements MarketStore {
     f.at = now
     if (!trade) f.lastTick = now
     this.#save(f)
+    return comparison
   }
 
   mark(s: Stock, now: number) { this.#update(now, s) }
-  advance(now: number, samples?: Record<string,Channel>) { this.#update(now, undefined, samples) }
+  advance(now: number, samples?: Record<string,Channel>,probe?:string) { return this.#update(now, undefined, samples,probe) }
 
   // Only closed candles are immutable. Always read the live frame from SQLite.
   #closed?:{minute:number,rows:{at:number,data:Record<string,Candle>|Candle[]}[]}

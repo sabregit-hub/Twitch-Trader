@@ -16,13 +16,25 @@ header svg{color:#b89bff}span{flex:1}
 button{border:none;border-radius:5px;background:none;color:inherit;font-size:19px;width:29px;height:27px;cursor:pointer}
 button:hover{background:#ffffff25}
 iframe{border:none;width:100%;flex:1;min-height:0;background:#101114}
-i{position:absolute;z-index:2;bottom:0;right:0;width:17px;height:17px;cursor:nwse-resize;touch-action:none;
-background:linear-gradient(135deg,transparent 48%,#a29cb5 49% 55%,transparent 56% 68%,#a29cb5 69% 75%,transparent 76%)}
+i{position:absolute;z-index:2;touch-action:none}
+.n,.s{left:12px;right:12px;height:6px;cursor:ns-resize}
+.w,.e{top:12px;bottom:12px;width:6px;cursor:ew-resize}
+.n,.nw,.ne{top:0}.s,.sw,.se{bottom:0}.w,.nw,.sw{left:0}.e,.ne,.se{right:0}
+.nw,.se,.ne,.sw{width:12px;height:12px;cursor:nwse-resize}
+.ne,.sw{cursor:nesw-resize}
+.se{width:16px;height:16px;background:linear-gradient(135deg,transparent 48%,#a29cb5 49% 55%,transparent 56% 68%,#a29cb5 69% 75%,transparent 76%)}
 .mini :is(i,iframe){display:none}
 </style><section aria-label="Twitch Trader"><header>${graph}<span>Twitch Trader</span>
 <button title="Minimise" aria-label="Minimise">−</button><button title="Close" aria-label="Close">×</button>
-</header><i title="Resize"></i></section>`
-const section=root.querySelector('section')!, bar=root.querySelector('header')!, corner=root.querySelector('i')!
+</header></section>`
+const section=root.querySelector('section')!, bar=root.querySelector('header')!
+const handles=['n','e','s','w','nw','ne','sw','se'].map(edge=>{
+  const grip=document.createElement('i')
+  grip.className=edge
+  grip.title='Resize'
+  section.append(grip)
+  return grip
+})
 const [mini,close]=root.querySelectorAll('button')
 let box={x:Math.max(12,innerWidth-924),y:82,w:900,h:650}
 let small=false, opening=false, nonce='', current=slug(), frame:HTMLIFrameElement|undefined
@@ -52,7 +64,7 @@ close.onclick=()=>{
   host.remove()
   void chrome.runtime.sendMessage({type:'close'})
 }
-for(const handle of [bar,corner]) {
+for(const handle of [bar,...handles]) {
   handle.onpointerdown=e=>{
     if(e.button!==0 || (e.target as HTMLElement).closest('button')) return
     e.preventDefault()
@@ -67,8 +79,12 @@ for(const handle of [bar,corner]) {
         box.x=Math.max(0,Math.min(start.x+dx,innerWidth-start.width))
         box.y=Math.max(0,Math.min(start.y+dy,innerHeight-start.height))
       } else {
-        box.w=Math.max(360,Math.min(start.width+dx,innerWidth-start.x))
-        box.h=Math.max(300,Math.min(start.height+dy,innerHeight-start.y))
+        const edge=handle.className
+        const left=edge.includes('w')?Math.max(0,Math.min(start.x+dx,start.right-360)):start.x
+        const top=edge.includes('n')?Math.max(0,Math.min(start.y+dy,start.bottom-300)):start.y
+        const right=edge.includes('e')?Math.min(innerWidth,Math.max(start.right+dx,left+360)):start.right
+        const bottom=edge.includes('s')?Math.min(innerHeight,Math.max(start.bottom+dy,top+300)):start.bottom
+        box={x:left,y:top,w:right-left,h:bottom-top}
       }
       layout()
     }

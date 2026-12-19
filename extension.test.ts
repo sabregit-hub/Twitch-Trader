@@ -4,12 +4,23 @@ declare const chrome:{identity:{getRedirectURL(path:string):string}}
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve,join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { start, checkFeed } from './local.ts'
 import { extensionId, callback } from './extension/config.ts'
 import { fallback } from './roster.ts'
+
+// Isolate browser fixtures from a developer's active OAuth session on port 8787.
+function testPackage(dir:string,port:string){
+  const path=join(dir,'extension')
+  cpSync(resolve('chrome-extension'),path,{recursive:true})
+  for(const file of ['manifest.json','app.js','background.js']){
+    const target=join(path,file)
+    writeFileSync(target,readFileSync(target,'utf8').replaceAll('127.0.0.1:8787','127.0.0.1:'+port))
+  }
+  return path
+}
 
 const fixture=`<!doctype html><meta charset="UTF-8">
 <style>body{margin:0;background:#202026;color:white}nav{display:flex;height:54px}
@@ -30,9 +41,8 @@ document.onkeydown=e=>{if(e.key==='f')document.querySelector('#player').requestF
 
 test('Chrome MV3 package on Twitch fixture: navigation, playback, window state, fullscreen and order', {timeout:50000}, async t=>{
   const dir=mkdtempSync(join(tmpdir(),'local-trader-'))
-  const path=resolve('chrome-extension')
-  const server=start({Luna:'fixture',Moss:'other'},join(dir,'db'),false,8787,undefined,undefined,true,fallback)
-  await server.ready
+  const server=start({Luna:'fixture',Moss:'other'},join(dir,'db'),false,0,undefined,undefined,true,fallback)
+  const path=testPackage(dir,(await server.ready).port)
   const browser=await chromium.launchPersistentContext(join(dir,'browser'),{
     channel:'chromium', headless:true, args:['--disable-extensions-except='+path,'--load-extension='+path],
     viewport:{width:1340,height:840}
@@ -82,8 +92,16 @@ test('Chrome MV3 package on Twitch fixture: navigation, playback, window state, 
   const b=await pos()
   assert.ok(b.x<a.x-80 && b.y>a.y+40)
   await drag(b.x+b.width-7,b.y+b.height-7,-95,-45)
-  const c=await pos()
+  let c=await pos()
   assert.ok(c.width<b.width-70 && c.height<b.height-30)
+  for(const [x,y] of [[0,.5],[1,.5],[.5,0],[.5,1],[0,0],[1,0],[0,1],[1,1]]){
+    const dx=(x-.5)*20,dy=(y-.5)*20
+    await drag(c.x+3+x*(c.width-6),c.y+3+y*(c.height-6),dx,dy)
+    const next=await pos()
+    assert.deepEqual(next,{x:c.x+Math.min(0,dx),y:c.y+Math.min(0,dy),
+      width:c.width+Math.abs(dx),height:c.height+Math.abs(dy)})
+    c=next
+  }
   await page.mouse.click(c.x+c.width-56,c.y+17)
   assert.ok((await pos()).height<50)
   await nav.click()
@@ -127,12 +145,12 @@ test('Chrome MV3 package on Twitch fixture: navigation, playback, window state, 
 test('MV3 Twitch sign-in and ranked Helix feed with simulated provider', {timeout:30000},async t=>{
   const dir=mkdtempSync(join(tmpdir(),'trader-auth-'))
   const roster=Array.from({length:20},(_,i)=>'u'+(123+i))
-  const server=start({},join(dir,'db'),false,8787,'globalThis.fixtureStart='+Date.now()+';\n'+twitchFixture,
+  const server=start({},join(dir,'db'),false,0,'globalThis.fixtureStart='+Date.now()+';\n'+twitchFixture,
     {client:'test-client',secret:'fixture-secret',redirect:callback},false,roster)
   let close=async()=>{}
   t.after(async()=>{await close();await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
   assert.deepEqual(await checkFeed(server),{count:20,live:1})
-  const path=resolve('chrome-extension')
+  const path=testPackage(dir,(await server.ready).port)
   const browser=await chromium.launchPersistentContext(join(dir,'browser'),{
     channel:'chromium',headless:true,args:['--disable-extensions-except='+path,'--load-extension='+path]
   })

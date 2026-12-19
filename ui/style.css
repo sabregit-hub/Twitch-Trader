@@ -199,8 +199,8 @@ td .name{text-transform:none}
 
 #utc{margin-left:auto}
 .chartBar button{padding:4px 6px;border-radius:4px}
-#feeds{gap:24px;height:42px;padding:0 16px;border-block:1px solid var(--line)}
-#feeds button{height:100%;font-weight:550;color:#999fb2}
+#feeds{overflow-x:auto;white-space:nowrap;gap:clamp(12px,1.5vw,24px);height:42px;padding:0 16px;border-block:1px solid var(--line)}
+#feeds button{flex:none;height:100%;font-weight:550;color:#999fb2}
 #feeds .active{border-bottom:2px solid white;color:white}
 #volume{margin-left:auto;color:#aab1c8;font-size:11px}
 .activity{min-height:190px}
@@ -277,3 +277,6 @@ dialog{max-width:min(430px,90%);padding:24px;border:1px solid var(--line);border
 dialog::backdrop{background:#080910e6}
 dialog button{padding:11px 15px;background:#7940ec;font-weight:650;border-radius:8px}
 dialog [role=alert]{color:var(--red)}
+
+.activity{min-width:0;container-type:inline-size}
+@container (max-width:610px){#volume{display:none}#feeds{gap:14px;padding:0 10px;font-size:12px}}

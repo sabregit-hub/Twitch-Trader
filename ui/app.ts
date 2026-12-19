@@ -137,7 +137,23 @@ function flow(data:Activity) {
     stat('Sells','<span class="down">'+money(s)+'</span>')+stat('Net vol',change(b-s))+
     '<div class="ratio" style="--split:'+(b+s?100*b/(b+s):50)+'%"></div>')
 }
+type StockRank={name:string,private:boolean,fills:number,bought:number,sold:number,shares:number,
+  average:number,value:number,unrealised:number,pnl:number}
+let stockRows:StockRank[]|undefined
+const stockSection=()=>feed==='Holders'?'holders':feed==='Top traders'?'traders':''
 function activity() {
+  if(stockSection()){
+    const holders=feed==='Holders'
+    if(!stockRows){html('recent',empty('Loading '+ticker+'…'));return}
+    const heads=holders?['#','Holder','Shares','Avg. entry','Exit value','Position P&L']:
+      ['#','Trader','Bought','Sold','Holding','Total P&L','Fills']
+    html('recent',grid(heads,stockRows.map((r,i)=>[
+      r.private?'—':String(i+1),'<b>'+escape(r.name)+'</b>',
+      ...(holders?[String(r.shares),money(r.average),money(r.value),change(r.unrealised)]:
+        [money(r.bought),money(r.sold),money(r.value),change(r.pnl),String(r.fills)])
+    ]),'No '+(holders?'holders':'traders')+' to show for '+ticker+' yet. Only opt-in accounts appear publicly.'))
+    return
+  }
   if(feed==='Positions') {
     html('recent',grid(['Stock','Shares','Avg. entry','Exit value','Position P&L'],(portfolio?.positions??[]).map(p=>[
       `<button class="link" data-stock="${p.ticker}">${p.ticker}</button>`,String(p.shares),money(p.averageCents),money(p.value),change(p.pnl)
@@ -249,10 +265,10 @@ async function refresh() {
   const id=++generation, snapshot=frame
   if(!snapshot) return
   try {
-    const {p,lines,history,series,recent,ranks,pref}=await api<{
+    const {p,lines,history,series,recent,ranks,pref,board:stockRanks}=await api<{
       p:NonNullable<typeof portfolio>,lines?:typeof trends,history?:(Trade & {kind:string,amount:number})[],
-      series?:Candle[],recent?:Activity,ranks?:Board,pref?:{enabled:boolean}
-    }>('view?tab='+tab+'&ticker='+ticker+(trendsAt!==snapshot.minute?'&trends=1':''))
+      series?:Candle[],recent?:Activity,board?:StockRank[],ranks?:Board,pref?:{enabled:boolean}
+    }>('view?tab='+tab+'&ticker='+ticker+(stockSection()?'&stockBoard='+stockSection():'')+(trendsAt!==snapshot.minute?'&trends=1':''))
     if(id!==generation) return
     $('#error').textContent=''
     portfolio=p
@@ -263,6 +279,7 @@ async function refresh() {
       h.unitCents?money(h.unitCents):'—',money(h.total??h.amount)
     ]),'No transactions yet.'))
     if(series && recent) {
+      stockRows=stockRanks
       bars=series
       recentTrades=recent.trades
       mine=(history??[]).filter(h=>h.ticker===ticker).reverse()
@@ -291,7 +308,7 @@ function navigate(dest:string, stock?:string) {
   if(submitting || (pending && dest==='Trade' && stock && stock!==ticker)) return
   if(dest==='Trade' && !frame?.stocks.length) return
   if(stock && stock!==ticker) {
-    recentTrades=[]; mine=[]; chart.update([],true); $('#ohlc').textContent=''; $('#flow').textContent=''
+    stockRows=undefined; recentTrades=[]; mine=[]; chart.update([],true); $('#ohlc').textContent=''; $('#flow').textContent=''
     ticker=stock; bars=[]; lastChart=''; amount.value='10'
     sell=false; percentage=false; unit.textContent='TBucks'; select('#sides','Buy')
     $('#recent').textContent=''; $('#feedback').textContent=''; $('#volume').textContent=''
@@ -325,7 +342,10 @@ document.addEventListener('click',e=>{
   if(button.dataset.stock) navigate('Trade',button.dataset.stock)
   if(button.closest('nav')) navigate(label)
   if(button.closest('#periods')) { minutes=parseInt(label); select('#periods',label); draw() }
-  if(button.closest('#feeds')) { feed=label; select('#feeds',label); activity() }
+  if(button.closest('#feeds')) {
+    feed=label; select('#feeds',label); stockRows=undefined; activity()
+    if(stockSection()) void refresh()
+  }
   if(button.closest('#ranking')) { rankBy=label==='Net worth'?'netWorth':'tradingProfit'; select('#ranking',label); ranking() }
   if(button.closest('#sides') && !submitting && !pending) {
     sell=label==='Sell'; percentage=sell; unit.textContent=sell?'% held':'TBucks'; amount.value=sell?'100':'10'

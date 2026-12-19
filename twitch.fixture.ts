@@ -33,7 +33,7 @@ export const script = buildSync({ bundle:true, write:false, format:'esm', target
         if (url.pathname === '/helix/streams') {
           if (mode === 'error') return new Response(null,{status:503})
           if(!url.searchParams.getAll('user_id').includes('123')) return data({data:[],pagination:{}})
-          return data({data:[{user_id:'123',type:'live',viewer_count:5000}],pagination:{}})
+          return data({data:[{user_id:'123',type:'live',viewer_count:mode==='audience-rise'?7500:5000}],pagination:{}})
         }
       }
       throw Error('Unexpected request')

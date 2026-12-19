@@ -2,7 +2,7 @@ import { Miniflare } from 'miniflare'
 import { buildSync } from 'esbuild'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import type { TwitchConfig } from './twitch.ts'
 import { callback } from './extension/config.ts'
 import { fallback, type Ranked } from './roster.ts'
@@ -24,7 +24,7 @@ export function preview() {
     licenses: read('./node_modules/@fontsource-variable/inter/LICENSE') }
 }
 
-function options(users: Record<string,string>, path: string, paused = false, port = 0, script = bundle(), twitch?: TwitchConfig, demo = false, roster?:string[], beta=false):ConstructorParameters<typeof Miniflare>[0] {
+function options(users: Record<string,string>, path: string, paused = false, port = 0, script = bundle(), twitch?: TwitchConfig, demo = false, roster?:string[], beta=false, probe?:{login:string,until:number}):ConstructorParameters<typeof Miniflare>[0] {
   return {
     host: '127.0.0.1', port, resourcePersistencePath: path, cf: false,
     logRequests: false, telemetry: { enabled: false },
@@ -32,6 +32,7 @@ function options(users: Record<string,string>, path: string, paused = false, por
       name: 'local-market', compatibilityDate: '2026-01-01',
       manifest: { mainModule: 'worker.mjs', modules: { 'worker.mjs': { type: 'esm', contents: script } } },
       env: {
+        ...(probe ? { PROBE:{type:'json' as const,value:probe} } : {}),
         ...(roster ? { ROSTER: {type:'json' as const,value:roster} } : {}),
         ...(demo && !twitch ? { DEMO: { type:'json' as const, value: preview() } } : {}),
         BETA: {type:'json',value:beta}, USERS: { type: 'json', value: users }, PAUSED: { type: 'json', value: paused },
@@ -83,19 +84,25 @@ async function main() {
     }
   } catch { /* first run uses the offline seed */ }
   const path=(twitch?'.local/twitch':'.local/preview')+(ranked?'-ranked':'')
+  const marker='.local/test-channel'
+  const login=twitch && ranked && existsSync(marker)?readFileSync(marker,'utf8').trim():''
+  const probe=/^[a-z0-9_]{1,25}$/.test(login) && !roster?.includes(login)
+    ? {login,until:Date.now()+15*60000} : undefined
   const script=bundle()
-  const settings=()=>options(twitch?{}:users,path,env.PAUSED==='1',8787,script,twitch,!twitch,roster,env.BETA_LIMITS==='1')
+  const settings=()=>options(twitch?{}:users,path,env.PAUSED==='1',8787,script,twitch,!twitch,roster,env.BETA_LIMITS==='1',probe)
   const server=new Miniflare(settings())
   const base=(await server.ready).origin
   if (twitch && ranked) {
     console.log('Checking Twitch app credentials and ranked channels...')
     const result=await checkFeed(server)
-    if(result.error || result.count!==20) {
+    if(result.error || result.count!==(probe?21:20)) {
       console.error(result.error || 'Incomplete Twitch roster. Check the ranked channels.')
       await server.dispose()
       process.exitCode=1
       return
     }
+    if(login) unlinkSync(marker)
+    if(probe) console.log('Temporary listing for 15 minutes:',probe.login)
     console.log('Helix ready.',result.count,'channels,',result.live,'live. Open Twitch Trader in Chrome and connect your account.')
   }
   console.log('Local market',base)

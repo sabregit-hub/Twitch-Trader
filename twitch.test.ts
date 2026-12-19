@@ -272,3 +272,28 @@ test('private feed check reports successful and invalid app credentials without 
     } finally {await server.dispose()}
   }
 })
+
+test('temporary live listing refreshes alongside all 20 stocks and expires without a restart',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'temporary-feed-'))
+  const roster=Array.from({length:20},(_,i)=>'u'+(124+i))
+  const now=1900000000000
+  const server=start({user:'local-test'},dir,false,0,'globalThis.fixtureStart='+now+';\n'+script,
+    {client:cfg.client,secret:cfg.secret,redirect:callback},false,roster,false,{login:'u123',until:now+900000})
+  t.after(async()=>{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
+  assert.deepEqual(await checkFeed(server),{count:21,live:1})
+  const base=await server.ready
+  const poll=async(ms:number)=>{
+    const r=await fetch(new URL('/market',base),{headers:{authorization:'Bearer local-test',
+      'test-ms':String(ms),'test-tick':'1','test-mode':'audience-rise'}})
+    return r.json()
+  }
+  const first=await poll(0)
+  assert.equal(first.channels.T123.viewers,5000)
+  const next=await poll(60000)
+  assert.equal(next.channels.T123.viewers,7500)
+  assert.ok(Number.isFinite(next.stocks[20].price))
+  const end=await poll(840000)
+  assert.equal(end.stocks.length,20)
+  assert.equal(end.channels.T123,undefined)
+  assert.deepEqual(end.stocks.map((s:{ticker:string})=>s.ticker),roster.map(s=>'T'+s.slice(1)))
+})

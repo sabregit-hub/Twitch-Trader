@@ -1,3 +1,13 @@
+# Phase 7 — resize controls, stock rankings and temporary live probe
+
+Window resizing now supports all sides and corners. The chart activity bar includes Top traders (realised plus open position P&L on this ticker) and Holders (current share count). Account names remain opt-in. Private users see only their own unranked row alongside public results. No changes to public-name defaults.
+
+Queued Forsen via the local one-use marker for a 15-minute 21st listing. The probe compares actual price against a fresh unchanged viewer count at identical noise, holdings and prior state. Existing 20 listings stay intact. The server needs a restart by the owner because credentials are supplied interactively. The extension needs a reload and Twitch refresh.
+
+Strict checks, 43 regression tests, Edge and both Chrome extension workflows passed, including all eight resize handles, ranking isolation, closed positions, opt-out and simulated audience change and expiry. An isolated zero-noise replay using independently observed Forsen counts of 6,746 and 7,166 produced +0.02003 TB relative to unchanged viewers. This is not a live Helix result.
+
+**Next task.** Verify the active 21st listing across real Helix samples and record the viewer-only price difference. Keep deployment on hold.
+
 # Phase 7 — private Twitch session verified, positive viewer sample pending
 
 The owner ran the private launcher and completed OAuth. Verified the OAuth-only backend configuration, linked account, portfolio and Connected market in Brave. All 20 displayed tickers, prices and statuses matched the same SQLite frame. Read-only checks across 27 frames and multiple refresh windows found a maximum 10.38 s tick gap and four completed minute candles. An independent public status check (api.ivr.fi) agreed on all 20 Twitch IDs and offline statuses and identified a separate live channel also visible on Twitch. No transactions, account changes or launcher edits made. Rewards and public names remain disabled.
