@@ -1,7 +1,7 @@
 import { createChart } from './chart.ts'
 import type { Ledger } from '../ledger.ts'
 import { lotsPerShare } from '../market.ts'
-import { embedded, origin, authorizeFrame, extensionSession, rememberChannels } from '../extension/session.ts'
+import { embedded, origin, authorizeFrame, extensionSession, forgetLogin, rememberChannels } from '../extension/session.ts'
 import { icon, avatar, spark } from './art.ts'
 
 type Candle = { at:number, open:number, high:number, low:number, close:number, volume:number,botVolume?:number }
@@ -438,6 +438,8 @@ async function execute(){
   } finally {
     submitting=false
     amount.disabled=!!pending
+    // A lost response must expose the idempotent retry even if refresh is delayed.
+    if(pending)quote()
     schedule(0)
   }
 }
@@ -462,11 +464,60 @@ async function demoSession() {
   if(!r.ok) throw Error()
   return r.json()
 }
+const erase=document.querySelector<HTMLButtonElement>('#erase')!
+erase.onclick=()=>{
+  if(pending||submitting||!linked||!embedded)return
+  const demo=origin.endsWith('/demo')
+  const dialog=document.createElement('dialog')
+  dialog.innerHTML=demo?'<h2>End demo?</h2><p>Remove this guest portfolio, trades and callouts. Live accounts are unaffected.</p>':
+    '<h2>Delete game account?</h2><p>This permanently erases your portfolio, trade and reward history, rankings and callouts in the current and configured archived rounds. Shared price history, invitations and your Twitch account remain. Contact support for invite removal.</p><label>Type DELETE to confirm <input autocomplete="off"></label>'
+  dialog.innerHTML+='<p role="alert"></p><button>Cancel</button> <button class="danger">'+(demo?'End demo':'Delete permanently')+'</button>'
+  const [cancel,confirm]=dialog.querySelectorAll('button')
+  const input=dialog.querySelector('input')
+  if(input){
+    confirm.disabled=true
+    input.oninput=()=>{confirm.disabled=input.value!=='DELETE'}
+  }
+  cancel.onclick=()=>dialog.close()
+  dialog.onclose=()=>dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
+  const accountToken=token
+  confirm.onclick=async()=>{
+    if(input && input.value!=='DELETE'||accountToken!==token||!linked)return
+    confirm.disabled=cancel.disabled=true
+    dialog.oncancel=e=>e.preventDefault()
+    closed=true
+    try{
+      const res=await fetch(origin+(demo?'/end':'/delete-account'),{method:'POST',redirect:'error',
+        headers:{Authorization:'Bearer '+accountToken,'x-confirm-deletion':'DELETE'},signal:AbortSignal.timeout(15000)})
+      if(!res.ok)throw Error()
+      const result=await res.json()
+      if(!result.deleted)throw Error()
+      socket?.close()
+      if(!demo)await forgetLogin()
+      if(result.revoked===false){
+        document.body.textContent='Game records deleted. Revoke access in Twitch Connections. Close and reopen the panel to continue.'
+        return
+      }
+      location.reload()
+    }catch{
+      dialog.querySelector('[role=alert]')!.textContent='Could not confirm removal. Close and reopen the panel or contact support.'
+      cancel.disabled=false
+      closed=false
+      if(!linked)retry()
+    }
+  }
+}
 async function connect() {
   if(closed) return
   try {
     const session=await (embedded?extensionSession():demoSession())
+    if(token && token!==session.token){location.reload();return}
+    if(!token && origin.endsWith('/demo')){seconds=60;select('#periods','1m')}
     token=session.token; player=session.player
+    erase.hidden=!embedded || !session.expires
+    erase.textContent=origin.endsWith('/demo')?'End demo':'Delete game account'
     html('me',avatar(player==='Luna'?19:2)+escape(player))
     if(closed) return
     const ws=new WebSocket(origin.replace(/^http/,'ws')+'/socket',['market',token])
@@ -478,7 +529,7 @@ async function connect() {
       frame.channels??={}
       $('.status span+span').textContent=frame.simulation?'Simulation':frame.status==='open'?'Twitch data':'Waiting for Twitch'
       $('#sim').hidden=!(frame.bots || frame.ranked && frame.simulation)
-      $('#sim').textContent=frame.bots?'BETA · BOTS':'SIM'
+      $('#sim').textContent=origin.endsWith('/demo')?'DEMO · BOTS':frame.bots?'BETA · BOTS':'SIM'
       if(frame.stocks.length && !frame.stocks.some(s=>s.ticker===ticker) && !submitting && !pending) {
         ticker=frame.stocks[0].ticker
         if(tab==='Trade') navigate('Market')
@@ -497,6 +548,7 @@ async function connect() {
   } catch { retry() }
 }
 function retry() {
+  if(closed){linked=false;return}
   linked=false; status()
   if(embedded) $('#error').textContent='Market disconnected. Retrying…'
   clearTimeout(retryTimer)

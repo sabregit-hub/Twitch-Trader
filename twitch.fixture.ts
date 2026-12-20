@@ -5,9 +5,14 @@ export function providerScript(beta=false){return buildSync({ bundle:true, write
   stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
     ${beta?`
     import cloud, { BetaMarket as Live } from './cloud.ts'
-    const settings=env=>({MARKET:env.MARKET,PAUSE:'0',TEST_BOTS:'1',OPEN_BETA:env.USERS.open,MARKET_ROUND:env.USERS.round,BETA_AUTH:env.USERS.fixture})
+    const settings=env=>({MARKET:env.MARKET,PAUSE:'0',REVIEW_DEMO:'1',ARCHIVED_ROUNDS:env.USERS.archives,TEST_BOTS:'1',OPEN_BETA:env.USERS.open,MARKET_ROUND:env.USERS.round,BETA_AUTH:env.USERS.fixture})
     class Base extends Live {constructor(ctx,env){super(ctx,settings(env))}}
-    export default {fetch(req,env){return cloud.fetch(new Request(req.url.replace('http:','https:'),req),settings(env))}}
+    export default {fetch(req,env){
+      const forwarded=new Request(req.url.replace('http:','https:'),req)
+      if(env.USERS.testStore && (req.headers.get('Upgrade')==='websocket'||req.headers.get('origin')==='chrome-extension://cbgjdmjgokagefbcbnlmpjiapelbokib' && env.USERS.testStore==='chrome'))
+        forwarded.headers.set('origin','chrome-extension://nkiophgiipichpccejbjepknlfnebaej')
+      return cloud.fetch(forwarded,settings(env))
+    }}
     `:`
     import worker, { Market as Base } from './worker.ts'
     export default worker

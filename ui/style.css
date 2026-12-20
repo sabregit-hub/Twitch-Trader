@@ -328,3 +328,8 @@ dialog [role=alert]{color:var(--red)}
  button.marketRow .name{position:relative}
  button.marketRow:has(.live.on) .name:after{content:"";position:absolute;left:0;bottom:0;width:7px;height:7px;border:2px solid var(--panel,#151620);border-radius:50%;background:#ff5578}
 }
+
+#erase{color:var(--red);margin:18px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+dialog hr{margin:18px 0;border:0;border-top:1px solid var(--line)}
+dialog .danger{background:#b02246}dialog input:not([type=checkbox]){display:block;color:white;background:#101116;border:1px solid #888;padding:8px;border-radius:5px}
+dialog button:disabled{opacity:.5}

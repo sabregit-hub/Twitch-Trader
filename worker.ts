@@ -7,7 +7,7 @@ import { initial } from './market.ts'
 import { channels } from './demo.ts'
 import { allowedExtension, callback } from './extension/config.ts'
 
-export type Env = { ROUND?:string,INVITES?:string[],OPEN_BETA?:boolean,BOTS?:boolean, MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
+export type Env = { ROUND?:string,ARCHIVES?:string[],REVIEW?:boolean,INVITES?:string[],OPEN_BETA?:boolean,BOTS?:boolean, MARKET: DurableObjectNamespace, USERS: Record<string,string>, PAUSED: boolean, BETA?: boolean, TWITCH?: TwitchConfig, ROSTER?:string[], PROBE?:{login:string,until:number},
   DEMO?: { html:string, js:string, css:string, licenses:string } }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -115,7 +115,7 @@ export class Market {
     this.ctx = ctx
     this.env = env
     this.sql=new MarketSql(ctx.storage.sql)
-    this.frames = ctx.storage.transactionSync(() => new Frames(this.sql, Date.now(), !!env.DEMO,env.ROSTER))
+    this.frames = ctx.storage.transactionSync(() => new Frames(this.sql, Date.now(), !!env.DEMO,env.ROSTER,env.REVIEW?20:120))
     this.ledger = new Ledger(adapter(ctx.storage,this.sql), Date.now, undefined, this.frames)
     this.sql.exec("CREATE INDEX IF NOT EXISTS fills_by_time ON events(at) WHERE kind='trade'")
     this.sql.exec('CREATE TABLE IF NOT EXISTS callouts(ticker TEXT,author TEXT,at INTEGER,body TEXT,holding INTEGER,PRIMARY KEY(ticker,author))')
@@ -129,6 +129,7 @@ export class Market {
         key=String(this.sql.exec('SELECT value FROM identity_key WHERE id=1').one().value)
       }
       this.identity = new Identity(ctx, this.provider, key,env.INVITES,env.OPEN_BETA)
+      this.identity.onErase=id=>this.clearPlayerCache(id)
       const listings = env.TWITCH.listings
       if (env.ROSTER) this.audience=new Audience(this.provider,{})
       else if (listings) {
@@ -140,7 +141,7 @@ export class Market {
     }
     this.sql.reads=this.sql.writes=0 // exclude schema setup and demo seed
     ctx.blockConcurrencyWhile(async () => {
-      if (!env.PAUSED && await ctx.storage.getAlarm() === null)
+      if (!env.REVIEW && !env.PAUSED && await ctx.storage.getAlarm() === null)
         await ctx.storage.setAlarm(Date.now() + interval)
     })
   }
@@ -153,6 +154,13 @@ export class Market {
 
   #fills:{at:number,ticker:string,total:number,bot:boolean}[]=[]
   #lastFill=0
+  clearPlayerCache(id:string){
+    this.viewing.delete(id)
+    this.limits.delete(id)
+    // A deleted highest SQLite rowid can be reused by the next trade.
+    this.#lastFill=0
+    this.#fills=[]
+  }
   #volume(at:number){
     const since=at-3600000
     for(const r of this.sql.exec(`SELECT seq,at,id,json_extract(receipt,'$.ticker') ticker,
@@ -343,12 +351,26 @@ export class Market {
     }
     this.requests++
     const url = new URL(req.url)
-    if (url.pathname!=='/disconnect' && this.constrained(req.method==='POST' && url.pathname!=='/estimate'))
+    if (url.pathname!=='/disconnect' && url.pathname!=='/delete-account' && this.constrained(req.method==='POST' && url.pathname!=='/estimate'))
       return fail(429,'Beta capacity reached. Try again in a minute.')
     if (this.identity && url.pathname.startsWith('/oauth/')) return this.identity.route(req)
     const session = req.headers.get('x-session')
     const id = req.headers.get('x-player') ?? (session && await this.identity?.resolve(session))
     if (!id) return fail(401, 'Unauthorised')
+    if (url.pathname==='/delete-account' && session && this.identity && req.method==='POST'){
+      if(req.headers.get('x-confirm-deletion')!=='DELETE')return fail(400,'Confirmation required')
+      try{
+        const revoked=await this.identity.disconnect(id,async twitchId=>{
+          // Archive erasure is idempotent. Keep the active link for retries on failure.
+          for(const round of this.env.ARCHIVES??[]){
+            const result=await this.env.MARKET.get(this.env.MARKET.idFromName(round)).fetch(
+              'https://internal.invalid/erase-archived',{method:'POST',body:twitchId})
+            if(!result.ok)throw Error('Archive unavailable')
+          }
+        })
+        return json({deleted:true,revoked})
+      }catch{return fail(503,'Could not confirm deletion. Sign in and retry.')}
+    }
     const now = Date.now()
     const sql = this.sql
     let limit = this.limits.get(id)
@@ -420,7 +442,7 @@ export class Market {
       }
       if (req.method !== 'POST') return fail(405, 'Method')
       if (url.pathname === '/disconnect' && session && this.identity) {
-        this.viewing.delete(id)
+        if(this.env.INVITES)return fail(400,'Use confirmed account deletion')
         await this.identity.disconnect(id)
         return json({ disconnected: true })
       }
@@ -430,6 +452,7 @@ export class Market {
       const body = await req.json<Record<string, unknown>>()
       if (!body || typeof body !== 'object') return fail(400, 'Invalid body')
       if (session && await this.identity?.resolve(session) !== id) return fail(401, 'Unauthorised')
+      if(this.env.REVIEW && !this.ctx.getWebSockets(id).length)return fail(401,'Demo expired')
       if(this.constrained(url.pathname!=='/estimate')) return fail(429,'Beta capacity reached. Try again in a minute.')
       if (url.pathname === '/playback' && session && this.env.TWITCH?.rewards)
         return await this.observe(id, session, body)

@@ -495,3 +495,77 @@ test('store redirects, origin binding and concurrent beta seats survive restart'
     }finally{await server.dispose()}
   }
 })
+
+test('review demo has its own market, temporary credentials and no live access',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'review-test-'))
+  const script='globalThis.fixtureStart=1900000000000;globalThis.betaTest=true;\n'+providerScript(true)
+  const fixture=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),ids:['777']})
+  const server=start({fixture,testStore:'socket'},dir,false,0,script)
+  t.after(async()=>{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
+  const base=await server.ready
+  const origin='chrome-extension://nkiophgiipichpccejbjepknlfnebaej'
+  const post=(path:string,body?:object,token='',extra={})=>fetch(new URL(path,base),{
+    headers:{origin,authorization:'Bearer '+token,'x-player':'bot-Kit',...extra},...(body?{method:'POST',body:JSON.stringify(body)}:{})})
+  assert.equal((await post('/demo/session',{},'',{origin:'https://example.org'})).status,403)
+  assert.equal((await post('/demo/session',{},'',{origin:'chrome-extension://'+extensionId})).status,403)
+  assert.equal((await (await post('/extension-session',{})).json()).demo,true)
+  const {token,player}=await (await post('/demo/session',{})).json()
+  assert.match(player,/^Guest-/)
+  assert.equal((await post('/portfolio',undefined,token)).status,401)
+  assert.equal((await post('/demo/portfolio')).status,401)
+  const market=await (await post('/demo/market',undefined,token)).json()
+  assert.equal(market.simulation,true)
+  assert.equal(market.stocks[0].ticker,'MINTARC')
+  const ws=new WebSocket(base.origin.replace('http:','ws:')+'/demo/socket',['market',token])
+  t.after(()=>ws.close())
+  await new Promise<void>((resolve,reject)=>{ws.onmessage=()=>resolve();ws.onerror=()=>reject(Error('Demo socket failed'))})
+  assert.equal((await post('/demo/trade',{request:'buy',order:{side:'buy',ticker:'MINTARC',tbCents:5000}},token)).status,200)
+  assert.equal((await (await post('/demo/portfolio',undefined,token)).json()).cash,995000)
+  assert.equal((await post('/demo/end',{},token)).status,200)
+  assert.equal((await post('/demo/portfolio',undefined,token)).status,401)
+  const next=await (await post('/demo/session',{})).json()
+  assert.equal((await (await post('/demo/portfolio',undefined,next.token)).json()).cash,1000000)
+  assert.equal((await post('/demo/portfolio',undefined,next.token,{'test-ms':'1800001'})).status,401)
+})
+
+test('confirmed erasure removes active and archived records without touching another player',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'erase-test-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:4}))
+  const fixture=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),ids:['777','778'],
+    roster:Array.from({length:20},(_,i)=>'u'+(123+i))})
+  const script='globalThis.fixtureStart=1900000000000;globalThis.betaTest=true;\n'+providerScript(true)
+  for(const round of ['shared','second','shared-check','second-check']){
+    const server=start({fixture,round:round.split('-')[0],archives:round.startsWith('shared')?'second':'shared'},dir,false,0,script)
+    try{
+      const base=await server.ready
+      let token=''
+      const req=(path:string,body?:object,confirm=false)=>fetch(new URL('/'+path,base),{
+        headers:{origin:'chrome-extension://'+extensionId,authorization:'Bearer '+token,'test-tick':'1',
+          ...(confirm?{'x-confirm-deletion':'DELETE'}:{})},
+        ...(body?{method:'POST',body:body instanceof URLSearchParams?body:JSON.stringify(body)}:{})})
+      for(const code of ['alternate','test']){
+        const {state,binding}=await (await req('oauth/extension/start',{})).json()
+        token=(await (await req('oauth/extension/finish',new URLSearchParams({state,binding,code}))).json()).session
+        assert.ok(token)
+        if(round.includes('check')){
+          const p=await (await req('portfolio')).json()
+          assert.equal(p.cash,code==='test'?1000000:800000)
+          const view=await (await req('view?tab=Trade&ticker=T123')).json()
+          assert.equal(view.callouts.length,1)
+          assert.equal(view.recent.trades.length,1)
+          assert.equal(view.callouts[0].body,'alternate')
+        }else{
+          assert.equal((await req('trade',{request:'buy',order:{ticker:'T123',side:'buy',tbCents:200000}})).status,200)
+          assert.equal((await req('callout',{ticker:'T123',message:code})).status,200)
+          assert.equal((await req('participation',{enabled:true})).status,200)
+        }
+      }
+      if(round==='second'){
+        assert.equal((await req('delete-account',{})).status,400)
+        assert.equal((await req('erase-archived',{},true)).status,404)
+        assert.equal((await req('delete-account',{},true)).status,200)
+        assert.equal((await req('portfolio')).status,401)
+      }
+    }finally{await server.dispose()}
+  }
+})

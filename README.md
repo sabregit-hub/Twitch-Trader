@@ -6,6 +6,12 @@ Load the extracted **Twitch-Trader-Beta.zip** using Load unpacked in Chrome or B
 
 Use the Workers Free account, Wrangler login and wrangler.jsonc for the separate beta Worker. After deployment, run `.\Set-Beta.ps1 -ClientId YOUR_ID -Logins 'login1,login2'` in PowerShell to replace the entire invitation list. The masked prompt checks each login with Twitch and writes BETA_AUTH to Cloudflare. It uses the last local ranking snapshot if present, otherwise the seed. Rerun after refreshing ranks. No local credentials or starter accounts are accepted by the hosted build.
 
+The store sign-in screen offers Try demo. Temporary guests share an isolated simulated market with labelled bots. Allow time for candles to accumulate after an idle start. End demo removes the guest early. Sessions expire after 30 minutes.
+
+For linked accounts use Portfolio > Delete account and confirm with DELETE. For support requests verify control of the linked Twitch identity before assisting. Never request passwords or tokens. Check for missed rounds and separately handle invitations and support mail. Shared chart history remains. Deleting the game account leaves the Twitch account intact.
+
+Before switching rounds, set the Worker secret ARCHIVED_ROUNDS to a comma-separated list of every non-default round, including the current and proposed names. Keep this list on rollback. Deletion includes shared automatically and skips the active round during archive cleanup. Retry failed deletions before changing rounds.
+
 For a fresh beta ledger use the Worker dashboard to add or change the **MARKET_ROUND** secret to a new lowercase handle such as beta-002 and deploy. Record the previous value (initially shared) to restore it. Reconnect after changing rounds. This preserves old data and stops its ticks. Keep a separate release namespace. Set TEST_BOTS to 0 to disable simulated orders, or PAUSE to 1 to pause trading in wrangler.jsonc before redeployment. Only the operator can change these settings. Bots use the same ledger while a client is connected. Their activity is marked and volume is separate.
 
 # Streamer Stock Market

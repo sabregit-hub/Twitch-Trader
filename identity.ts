@@ -15,11 +15,12 @@ const reply = (data: unknown, status = 200) => Response.json(data, { status,
 export class Identity {
   #invites?:string[]
   #open:boolean
+  onErase=(player:string)=>{}
   #ctx: DurableObjectState
   #api: Twitch
   #key: Promise<CryptoKey>
   #sessions = new Map<string, {
-    player: string, subject: string, login: string, display: string, picture?:string,
+    twitchId:string, player: string, subject: string, login: string, display: string, picture?:string,
     token: string, expires: number, checked: number
   }>()
   constructor(ctx: DurableObjectState, api: Twitch, key: string, invites?:string[],open=false) {
@@ -47,7 +48,10 @@ export class Identity {
     if (unlink) this.#ctx.storage.transactionSync(() => {
       this.#ctx.storage.sql.exec('DELETE FROM callouts WHERE author=?',player)
       this.#ctx.storage.sql.exec('DELETE FROM participants WHERE id=?', player)
+      this.#ctx.storage.sql.exec('DELETE FROM events WHERE id=?',player)
+      this.#ctx.storage.sql.exec('DELETE FROM accounts WHERE id=?',player)
       this.#ctx.storage.sql.exec('DELETE FROM links WHERE player=?', player)
+      this.onErase(player)
     })
   }
 
@@ -101,7 +105,7 @@ export class Identity {
       if(!player)return reply({error:'Beta full'},403)
       this.#end(player)
       const until = Math.min(expires, Date.now() + 50 * minute)
-      this.#sessions.set(hash, { player, subject, token, expires: until, checked: Date.now(),
+      this.#sessions.set(hash, { twitchId:profile.id, player, subject, token, expires: until, checked: Date.now(),
         login: profile.login, display: profile.display, picture:profile.picture })
       const response = reply({ session, expires: until, login: profile.login, display: profile.display })
       if (!extension) response.headers.set('Set-Cookie', 'trader_flow=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0')
@@ -146,9 +150,18 @@ export class Identity {
     return [...this.#sessions.values()].find(s => s.player === player && s.expires > Date.now())?.login
   }
 
-  async disconnect(player: string) {
+  async eraseArchived(twitchId:string){
+    const subject=await this.#subject(twitchId)
+    const link=this.#ctx.storage.sql.exec('SELECT player FROM links WHERE subject=?',subject).toArray()[0]
+    if(link)this.#end(String(link.player),true)
+  }
+
+  async disconnect(player: string, archives?: (twitchId:string)=>Promise<void>) {
     const session = [...this.#sessions.values()].find(s => s.player === player)
+    if(!session)throw Error('Session expired')
+    if(archives)await archives(session.twitchId)
+    if(![...this.#sessions.values()].includes(session))throw Error('Session expired')
     this.#end(player, true)
-    if (session) await this.#api.revoke(session.token)
+    try { await this.#api.revoke(session.token); return true } catch { return false }
   }
 }

@@ -23,11 +23,10 @@ if(beta){
   const manifest=JSON.parse(files['manifest.json'])
   manifest.name='Twitch Trader — Private Beta'
   manifest.description='Invite-only virtual streamer market. Includes simulated traders. No cash value.'
-  manifest.version='0.7.1'
+  manifest.version='0.7.3'
   if(store){
     delete manifest.key
-    manifest.version='0.7.2'
-    manifest.description='Invite-only virtual trading game for Twitch viewers. Simulated traders, fictional currency and no cash value. Unofficial.'
+    manifest.description='Unofficial virtual trading game for Twitch viewers. Try a simulated demo or join the invite-only beta. No cash value.'
     manifest.icons=Object.fromEntries([16,32,48,128].map(size=>[size,'icon'+size+'.png']))
   }
   manifest.host_permissions=[endpoint+'/*']

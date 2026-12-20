@@ -1,8 +1,16 @@
-# Store draft — public information pages live
+# Phase 8 — private draft 0.7.3
+
+Uploaded and verified the package, listing and reviewer instructions. Worker e918eee7 hosts the isolated 30-minute demo, updated privacy and support pages and confirmed account deletion. Live access remains FundedRS only. No submission or paid changes.
+
+Passed type checks, 53 engine/backend tests, three Chrome tests and one UI test. Hosted guest bought 5 TB, balance changed, live access failed and ending the demo invalidated the token. Linked erasure tested locally across rounds and restart with synthetic accounts only. Signed store installation remains untested.
+
+Next task is publisher review of the three Google data-use certifications and Twitch branding and data permissions, then obtain approval for private review with publication deferred. Maintain ARCHIVED_ROUNDS before switching ledgers. Assess fresh starting balances after deletion and rejoining before opening access.
+
+## Previous draft — public information pages live
 
 Worker c23b0611 serves /privacy and /support without sign-in on the existing free beta host. Google verified the publisher email and saved both URLs and free, private distribution. No submission, certification, paid change or new account access. Type checks, dry run and two targeted hosted tests passed. Live GET matched the HTML, HEAD returned 200, POST returned 405 and anonymous market requests returned 401.
 
-Next task is to provide an isolated, working reviewer sign-in without sharing owner credentials. Verify deletion procedures, Twitch permissions and disclosures before publisher certification. Google's only listed draft blocker was the data-use certification. The 100-account opening remains disabled.
+Google's only listed draft blocker was the data-use certification. The 100-account opening remains disabled.
 
 # Private beta — store OAuth and admission
 

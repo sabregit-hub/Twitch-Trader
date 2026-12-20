@@ -40,7 +40,7 @@ function open(s: Stock): Candle {
 // ledger transaction. Always read from SQLite so rollbacks cannot leak prices.
 export class Frames implements MarketStore {
   #sql: MarketSql
-  constructor(sql: MarketSql, now: number, demo = false, roster?:string[]) {
+  constructor(sql: MarketSql, now: number, demo = false, roster?:string[], warmupMinutes=120) {
     this.#sql = sql
     sql.exec('CREATE TABLE IF NOT EXISTS frames(seq INTEGER PRIMARY KEY, at INTEGER, data TEXT)')
     sql.exec('CREATE INDEX IF NOT EXISTS by_time ON frames(at,seq)')
@@ -49,8 +49,8 @@ export class Frames implements MarketStore {
       const stocks = roster ? (demo?initial().map((s,i)=>({...s,ticker:roster[i].toUpperCase()})):[]) : initial()
       if (demo) {
         // Warm up only the fictional preview using the same pricing model. No orders.
-        const first = bar(now) - 120 * minute
-        const noise = crypto.getRandomValues(new Uint32Array(120 * stocks.length * (minute / interval)))
+        const first = bar(now) - warmupMinutes * minute
+        const noise = crypto.getRandomValues(new Uint32Array(warmupMinutes * stocks.length * (minute / interval)))
         let k = 0
         for (let at = first; at < bar(now); at += minute) {
           const feed = channels(stocks, at)

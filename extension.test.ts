@@ -1,4 +1,4 @@
-import { script as twitchFixture } from './twitch.fixture.ts'
+import { script as twitchFixture,providerScript } from './twitch.fixture.ts'
 declare const chrome:{identity:{getRedirectURL(path:string):string}}
 
 import test from 'node:test'
@@ -181,4 +181,44 @@ test('MV3 Twitch sign-in and ranked Helix feed with simulated provider', {timeou
   assert.equal(await frame.locator('#sim').isVisible(),false)
   await frame.locator('#submit:enabled').click()
   await frame.locator('#feedback').filter({hasText:'Bought'}).waitFor()
+  await frame.getByRole('button',{name:'Portfolio',exact:true}).click()
+  await frame.locator('#erase').click()
+  const confirm=frame.getByRole('button',{name:'Delete permanently'})
+  assert.ok(await confirm.isDisabled())
+  await frame.getByRole('button',{name:'Cancel',exact:true}).click()
+  await frame.locator('#erase').click()
+  await frame.locator('dialog input').fill('DELETE')
+  await confirm.click()
+  await connect.waitFor()
+})
+
+test('MV3 reviewer can trade without Twitch and end the simulated session',{timeout:30000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'trader-review-'))
+  const fixtureConfig=JSON.stringify({client:'c'.repeat(30),secret:'s'.repeat(30),ids:['777']})
+  const script='globalThis.fixtureStart='+Date.now()+';globalThis.betaTest=true;\n'+providerScript(true)
+  const server=start({fixture:fixtureConfig,testStore:'chrome'},join(dir,'db'),false,0,script)
+  t.after(async()=>{await server.dispose();rmSync(dir,{recursive:true,force:true,maxRetries:4})})
+  const path=testPackage(dir,(await server.ready).port)
+  const browser=await chromium.launchPersistentContext(join(dir,'browser'),{
+    channel:'chromium',headless:true,args:['--disable-extensions-except='+path,'--load-extension='+path]
+  })
+  try{
+    const page=await browser.newPage()
+    page.setDefaultTimeout(6500)
+    page.on('pageerror',e=>t.diagnostic(e.message))
+    await page.route('https://www.twitch.tv/**',r=>r.fulfill({contentType:'text/html',body:fixture}))
+    await page.goto('https://www.twitch.tv/directory')
+    await page.locator('[data-tt-entry=nav]').click()
+    const match=(f:{url():string})=>f.url().startsWith('chrome-extension://'+extensionId)
+    const frame=page.frames().find(match)??await page.waitForEvent('framenavigated',match)
+    await frame.getByRole('button',{name:'Try demo'}).click()
+    await frame.locator('#sim').filter({hasText:'DEMO'}).waitFor()
+    await frame.locator('#stocks button').first().click()
+    await frame.locator('#submit:enabled').click()
+    await frame.locator('#feedback').filter({hasText:'Bought'}).waitFor()
+    await frame.getByRole('button',{name:'Portfolio',exact:true}).click()
+    await frame.locator('#erase').click()
+    await frame.locator('dialog .danger').click()
+    await frame.getByRole('button',{name:'Try demo'}).waitFor()
+  }finally{await browser.close()}
 })
