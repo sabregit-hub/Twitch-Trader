@@ -6,7 +6,10 @@
   "workers_dev":true,
   "preview_urls":false,
   "observability":{"enabled":false},
-  "vars":{"OPEN_BETA":"1","PAUSE":"0","TEST_BOTS":"1","REVIEW_DEMO":"1"},
+  "vars":{
+    "MARKET_ROUND":"launch-001","ARCHIVED_ROUNDS":"shared,launch-001",
+    "OPEN_BETA":"1","PAUSE":"0","TEST_BOTS":"0","REVIEW_DEMO":"1"
+  },
   "durable_objects":{"bindings":[{"name":"MARKET","class_name":"BetaMarket"}]},
   "migrations":[{"tag":"beta-v1","new_sqlite_classes":["BetaMarket"]}]
 }

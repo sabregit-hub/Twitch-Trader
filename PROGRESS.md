@@ -1,3 +1,11 @@
+# Clean launch — launch-001
+
+Cloudflare Worker 1a26a856 runs launch-001 with live bots off. Previous shared ledger archived in place, paused and retained for rollback and account erasure. Keep both names in ARCHIVED_ROUNDS. Old sessions expire. Fresh accounts receive 10,000 TB when connecting. Store listing currently 0.7.4.
+
+Passed four targeted tests covering isolation, rollback, seats, demo and erasure. Hosted demo showed a labelled bot and its token failed on live. Signed store build reconnected FundedRS, verified 10,000 TB, zero P&L, no holdings or history, both rankings empty, 20 stocks, changing prices and a valid quote. No orders submitted. All listed channels showed offline.
+
+Next task is to verify viewer-count changes when a listed channel is live. Use revised demo-only bot wording at the next store update.
+
 # 0.7.5 — deployed Worker and local Brave beta
 
 Shared 1% default, 0.5/1/2/5% presets and 0–50% custom tolerance stored locally. Normal orders use the displayed estimate. Quick Buy requests a fresh estimate on click. The ledger compares exact average fill prices atomically, including the original protection on retries. Old clients remain supported. Old servers reject protected orders. No priority fees or bribes.

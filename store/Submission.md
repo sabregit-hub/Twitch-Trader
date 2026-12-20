@@ -26,7 +26,7 @@ Play a fictional stock market alongside Twitch. Open the graph icon in Twitch na
 • Follow your holdings, trading results and personal daily reset.
 • Choose whether to appear in rankings. Posting a stock callout shares your message and position value with beta participants.
 
-Prices reflect audience changes, simulated market activity and orders. Labelled test bots trade alongside players. Screenshots use simulated examples. Beta balances and history may reset. Viewing income is disabled.
+Prices reflect audience changes, simulated market activity and orders. Only the separate demo includes labelled bots. Screenshots use simulated examples. Beta balances and history may reset. Viewing income is disabled.
 
 TBucks are fictional. No deposits, purchases for real money, withdrawals, prizes or cash value. No ownership interest in any streamer. Unofficial and independent of Twitch and featured creators.
 

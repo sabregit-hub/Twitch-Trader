@@ -1,4 +1,4 @@
-# Twitch Trader | Invite-only beta
+# Twitch Trader | Public beta
 
 Load the extracted **Twitch-Trader-Beta.zip** using Load unpacked in Chrome or Brave developer mode. Use only one build at a time because the application ID is shared. Refresh Twitch, click the graph and sign in. The hosted build uses HTTPS and WSS and requires no local server. Run `npm run build:beta` to rebuild from source. The following local instructions apply only to the development build.
 
@@ -10,9 +10,9 @@ The store sign-in screen offers Try demo. Temporary guests share an isolated sim
 
 For linked accounts use Portfolio > Delete account and confirm with DELETE. For support requests verify control of the linked Twitch identity before assisting. Never request passwords or tokens. Check for missed rounds and separately handle invitations and support mail. Shared chart history remains. Deleting the game account leaves the Twitch account intact.
 
-Before switching rounds, set the Worker secret ARCHIVED_ROUNDS to a comma-separated list of every non-default round, including the current and proposed names. Keep this list on rollback. Deletion includes shared automatically and skips the active round during archive cleanup. Retry failed deletions before changing rounds.
+Before switching rounds, set ARCHIVED_ROUNDS in wrangler.jsonc to a comma-separated list of every non-default round, including the current and proposed names. Keep this list on rollback. Deletion includes shared automatically and skips the active round during archive cleanup. Retry failed deletions before changing rounds.
 
-For a fresh beta ledger use the Worker dashboard to add or change the **MARKET_ROUND** secret to a new lowercase handle such as beta-002 and deploy. Record the previous value (initially shared) to restore it. Reconnect after changing rounds. This preserves old data and stops its ticks. Keep a separate release namespace. Set TEST_BOTS to 0 to disable simulated orders, or PAUSE to 1 to pause trading in wrangler.jsonc before redeployment. Only the operator can change these settings. Bots use the same ledger while a client is connected. Their activity is marked and volume is separate.
+For a fresh beta ledger change **MARKET_ROUND** in wrangler.jsonc to a new lowercase handle such as beta-002 and deploy. Record the previous value (initially shared) to restore it. Reconnect after changing rounds. This preserves old data and stops its ticks. Keep a separate release namespace. Keep TEST_BOTS at 0 for live trading, or PAUSE to 1 to pause trading in wrangler.jsonc before redeployment. Only the operator can change these settings. The separate demo enables labelled bots independently.
 
 # Streamer Stock Market
 
