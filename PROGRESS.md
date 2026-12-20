@@ -1,8 +1,8 @@
-# 0.7.5 — slippage settings, source only
+# 0.7.5 — deployed Worker and local Brave beta
 
 Shared 1% default, 0.5/1/2/5% presets and 0–50% custom tolerance stored locally. Normal orders use the displayed estimate. Quick Buy requests a fresh estimate on click. The ledger compares exact average fill prices atomically, including the original protection on retries. Old clients remain supported. Old servers reject protected orders. No priority fees or bribes.
 
-Strict checks, 55 backend and simulation tests, three Chrome tests and one UI test passed. No live changes. Next task is to deploy the compatible Worker before installing 0.7.5 and verify a hosted protected fill when authorised. Leave the submitted 0.7.4 package unchanged during review.
+Strict checks, 55 backend and simulation tests, three Chrome tests and one UI test passed. Worker 82daef10 deployed. Hosted demo rejected an adverse quote and filled a protected 5 TB buy once across a retry. Verified balance, isolation and session cleanup. Rebuilt beta-extension and ZIP, reloaded Brave, confirmed version 0.7.5 and refreshed Twitch directory button. No live player trades placed. Next task is owner testing on the linked account. Google submission 0.7.4 untouched.
 
 ## Phase 8 — public beta 0.7.4 pending Google review
 
