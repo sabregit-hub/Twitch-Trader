@@ -349,7 +349,19 @@ test('hosted beta fails closed, checks Twitch ID, and runs simulated accounts th
         headers:{origin:'chrome-extension://'+extensionId,'x-player':'bot-Kit',
           ...(token?{authorization:'Bearer '+token}:{}),...extra},...(body===undefined?{}:{method:'POST',body})})
       assert.equal((await req('/market')).status,ids.length?401:503)
-      if(!ids.length)continue
+      if(!ids.length){
+        for(const path of ['/privacy','/support']){
+          const url=new URL(path,base)
+          const page=await fetch(url)
+          assert.equal(page.status,200)
+          assert.match(page.headers.get('content-type')??'',/^text\/html/)
+          assert.match(await page.text(),/mailto:sabregit@gmail.com/)
+          assert.equal((await fetch(url,{method:'HEAD'})).status,200)
+          assert.equal((await fetch(url,{method:'POST'})).status,405)
+        }
+        assert.equal((await fetch(new URL('/privacy/market',base))).status,503)
+        continue
+      }
       assert.equal((await req('/oauth/start')).status,403)
       const startFlow=await req('/oauth/extension/start','')
       const {state,binding}=await startFlow.json()

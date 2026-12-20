@@ -1,7 +1,7 @@
 import { buildSync } from 'esbuild'
 // Virtual time and provider controls exist only in this test entry point.
 // Every outbound fetch is intercepted before the Worker starts.
-export function providerScript(beta=false){return buildSync({ bundle:true, write:false, format:'esm', target:'es2024',
+export function providerScript(beta=false){return buildSync({ bundle:true, write:false, format:'esm', target:'es2024', loader:{'.html':'text'},
   stdin: { resolveDir:process.cwd(), loader:'ts', contents: `
     ${beta?`
     import cloud, { BetaMarket as Live } from './cloud.ts'

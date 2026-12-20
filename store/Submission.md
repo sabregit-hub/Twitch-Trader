@@ -4,8 +4,8 @@
 1. Developer registration and publisher declaration completed. Keep account access private.
 2. Existing draft nkiophgiipichpccejbjepknlfnebaej has package 0.7.2, English Games listing and artwork saved. Use the existing listing for updates. Never create a duplicate or upload the listing kit.
 3. Both callback URLs confirmed in Twitch. Test the signed store build before widening access. Keep the existing unpacked callback.
-4. Publisher Twitch Trader. Contact sabregit@gmail.com. Review Privacy.html and Support.html, publish at public HTTPS addresses without login after approval and enter both links in the dashboard. Confirm Twitch branding, profile use, data storage and sharing rights before review. Establish and test deletion across active and archived rounds. Confirm tester terms and contact details.
-5. Set distribution to Private, trusted testers only. Review the actual eligible Google accounts and territories. Limit initially to owner plus one concurrent tester. Separately verify each Twitch login via Helix and allowlist permanent IDs. Avoid changing the ledger. Do not broaden access for reviewers.
+4. Google verified sabregit@gmail.com. The draft links to https://twitch-trader-beta.trader-c10d4f26.workers.dev/privacy and https://twitch-trader-beta.trader-c10d4f26.workers.dev/support. Check data permissions and deletion across rounds before publisher certification.
+5. Distribution saved as Private, free of charge. Review the actual eligible Google accounts and territories. Limit initially to owner plus one concurrent tester. Separately verify each Twitch login via Helix and allowlist permanent IDs. Avoid changing the ledger. Do not broaden access for reviewers.
 6. Provide a working, approved review method in Test instructions. Confirm a dedicated authorised review identity or prepare a separate review sandbox before submitting. Never provide the owner's credentials or app secrets. Request deferred publishing if available. Verify installation from the store before inviting more testers.
 
 ## Listing

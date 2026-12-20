@@ -1,6 +1,8 @@
-# Store listing preparation
+# Store draft — public information pages live
 
-Google saved publisher Twitch Trader and the four purpose/permission descriptions. Prepared Privacy.html and Support.html with the registered contact address. Verified both at 320 and 1280 px and rebuilt Listing-kit.zip. No public hosting or review submission. Verify contact email and final disclosures in Google. Obtain approval to publish both pages, then enter their URLs. Resolve retention and deletion operations, reviewer access, Twitch clearance and publisher certifications before submission.
+Worker c23b0611 serves /privacy and /support without sign-in on the existing free beta host. Google verified the publisher email and saved both URLs and free, private distribution. No submission, certification, paid change or new account access. Type checks, dry run and two targeted hosted tests passed. Live GET matched the HTML, HEAD returned 200, POST returned 405 and anonymous market requests returned 401.
+
+Next task is to provide an isolated, working reviewer sign-in without sharing owner credentials. Verify deletion procedures, Twitch permissions and disclosures before publisher certification. Google's only listed draft blocker was the data-use certification. The 100-account opening remains disabled.
 
 # Private beta — store OAuth and admission
 

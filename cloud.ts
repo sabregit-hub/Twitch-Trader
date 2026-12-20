@@ -1,3 +1,6 @@
+/// <reference path="./store-pages.d.ts" />
+import privacy from './store/Privacy.html'
+import support from './store/Support.html'
 import worker,{ Market,type Env } from './worker.ts'
 import { callback,allowedExtension } from './extension/config.ts'
 import { fallback } from './roster.ts'
@@ -21,8 +24,20 @@ function settings(env:Cloud):Env|undefined{
 export default {
   fetch(req:Request,env:Cloud){
     const url=new URL(req.url)
-    if(url.protocol!=='https:'||url.hostname==='internal.invalid'||
-      (req.headers.has('Origin')&&!allowedExtension(req.headers.get('Origin'),true)))
+    if(url.protocol!=='https:'||url.hostname==='internal.invalid')return new Response(null,{status:403})
+    // Public documents never enter the game or touch its database.
+    if(url.pathname==='/privacy'||url.pathname==='/support'){
+      if(req.method!=='GET'&&req.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}})
+      const body=url.pathname==='/privacy'?privacy:support
+      return new Response(req.method==='HEAD'?null:body,{headers:{
+        'Content-Type':'text/html; charset=utf-8',
+        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'X-Content-Type-Options':'nosniff',
+        'Referrer-Policy':'no-referrer',
+        'Cache-Control':'public, max-age=300'
+      }})
+    }
+    if(req.headers.has('Origin')&&!allowedExtension(req.headers.get('Origin'),true))
       return new Response(null,{status:403})
     const cfg=settings(env)
     if(!cfg)return new Response(null,{status:503})
