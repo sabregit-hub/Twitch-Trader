@@ -483,7 +483,14 @@ export class Market {
         return json({ enabled: body.enabled })
       }
       if (!['/estimate','/trade'].includes(url.pathname)) return fail(404, 'Unknown route')
-      const order = orderOf(body.order)
+      // A distinct envelope makes old servers reject protected orders instead of ignoring the limit.
+      const guarded=body.protectedOrder!==undefined
+      if(guarded && (body.order!==undefined || url.pathname!=='/trade'))throw Error('Invalid order')
+      const order=orderOf(guarded?body.protectedOrder:body.order)
+      if(guarded){
+        if(!body.protection)throw Error('Invalid slippage settings')
+        order.protection=body.protection as Order['protection']
+      }
       const current = snapshot()
       if (current.status !== 'open') return fail(503, current.status)
       if(order.side==='buy' && current.stocks.some(s=>s.ticker===order.ticker&&s.exitOnly))
@@ -495,7 +502,7 @@ export class Market {
       return json(receipt)
     } catch (error) {
       if (error instanceof SyntaxError) return fail(400, 'Invalid JSON')
-      if (error instanceof Error && /^(Invalid|Unknown stock|Insufficient|Trade rate|Request conflict|Below currency)/.test(error.message))
+      if (error instanceof Error && /^(Slippage exceeded|Invalid|Unknown stock|Insufficient|Trade rate|Request conflict|Below currency)/.test(error.message))
         return fail(409, error.message)
       console.error('Local market operation failed', error)
       return fail(503, 'Market unavailable')

@@ -23,7 +23,7 @@ if(beta){
   const manifest=JSON.parse(files['manifest.json'])
   manifest.name='Twitch Trader — Beta'
   manifest.description='Virtual streamer market. Includes simulated traders. No cash value.'
-  manifest.version='0.7.4'
+  manifest.version='0.7.5'
   if(store){
     delete manifest.key
     manifest.description='Unofficial virtual trading game for Twitch viewers. Try a simulated demo or join the 50-player beta. No cash value.'

@@ -37,7 +37,51 @@ const amount = $<HTMLInputElement>('#amount'), unit = $<HTMLButtonElement>('#uni
 let percentage=false
 const submit = $<HTMLButtonElement>('#submit'), join = $<HTMLInputElement>('#join')
 let sell = false, submitting = false, quoteID = 0, quoteTimer = 0
-let pending: { request:string, order: ReturnType<typeof order> } | undefined
+type Estimate=Pick<Trade,'unitCents'|'total'|'shares'>
+type Ticket=ReturnType<typeof order>
+let displayed:{input:Ticket,q:Estimate}|undefined
+let pending: {request:string,protectedOrder:Ticket,protection:{total:number,lots:number,bps:number}}|undefined
+let tolerance=100
+try {
+  const stored=localStorage.getItem('slippageBps')
+  if(stored && /^\d+$/.test(stored) && Number(stored)<=5000)tolerance=Number(stored)
+} catch { /* Storage can be disabled in an embedded panel. */ }
+function slippageLabels(){
+  for(const b of document.querySelectorAll<HTMLButtonElement>('.slip')){
+    b.textContent=(b.id==='slip'?'Slippage  ':'')+(tolerance/100)+'%  ⚙'
+    b.onclick=slippageSettings
+  }
+}
+slippageLabels()
+function slippageSettings(){
+  if(submitting||pending)return
+  const panel=document.createElement('dialog')
+  panel.id='slippage'
+  panel.innerHTML='<form><strong>Slippage tolerance</strong><p>Reject buys above or sells below the estimated price by more than this percentage. Quick Buy uses a fresh estimate on click.</p>'+
+    '<div>'+[0.5,1,2,5].map(n=>'<button type="button" data-rate="'+n+'">'+n+'%</button>').join('')+'</div>'+
+    '<label>Custom % (0–50)<input required type="number" min="0" max="50" step="0.01" inputmode="decimal"></label>'+
+    '<footer><button type="button">Cancel</button><button>Save</button></footer></form>'
+  const input=panel.querySelector('input')!
+  const buttons=panel.querySelectorAll<HTMLButtonElement>('[data-rate]')
+  function highlight(){
+    for(const b of buttons)b.setAttribute('aria-pressed',String(input.valueAsNumber===Number(b.dataset.rate)))
+  }
+  input.value=String(tolerance/100)
+  input.oninput=highlight
+  for(const b of buttons)b.onclick=()=>{input.value=b.dataset.rate!;highlight()}
+  highlight()
+  panel.querySelector('footer button')!.addEventListener('click',()=>panel.close())
+  panel.querySelector('form')!.onsubmit=e=>{
+    e.preventDefault()
+    tolerance=Math.round(input.valueAsNumber*100)
+    try{localStorage.setItem('slippageBps',String(tolerance))}catch{}
+    slippageLabels()
+    panel.close()
+  }
+  panel.onclose=()=>panel.remove()
+  document.body.append(panel)
+  panel.showModal()
+}
 let bars:Candle[] = [], fastBars:Candle[]=[], seconds=embedded?10:60,
  lastChart = '', feed='Trades', showMarkers=true
 let recentTrades:Trade[] = [], mine:Trade[] = []
@@ -282,13 +326,14 @@ function order() {
   return {ticker,side:sell?'sell':'buy',tbCents}
 }
 function quote(delay=0) {
+  displayed=undefined
   const id = ++quoteID
   clearTimeout(quoteTimer)
   submit.disabled = true
   submit.className = sell?'sell':''
   if(submitting) return
   if(pending) {
-    submit.textContent='Retry '+pending.order.side+' · '+pending.order.ticker
+    submit.textContent='Retry '+pending.protectedOrder.side+' · '+pending.protectedOrder.ticker
     submit.disabled=!active()
     return
   }
@@ -298,12 +343,13 @@ function quote(delay=0) {
   quoteTimer = window.setTimeout(async()=>{
     try {
       const input = order()
-      const q = await api<Pick<Trade,'unitCents'|'total'|'shares'>>('estimate',{order:input})
+      const q = await api<Estimate>('estimate',{order:input})
       if(id!==quoteID) return
       const held = portfolio?.positions.find(p=>p.ticker===ticker)?.shares??0
       const reason = sell ? q.shares>held?'Insufficient shares':'':q.total>(portfolio?.cash??0)?'Insufficient cash':''
       html('estimate',row('Est. price',money(q.unitCents))+row(q.shares+(q.shares===1?' share':' shares')+' · '+(sell?'proceeds':'cost'),money(q.total))+
         (reason?'<small class="down">'+reason+'</small>':''))
+      if(!reason)displayed={input,q}
       submit.disabled = !!reason || !active() || submitting
     } catch (e) {
       if(id===quoteID) $('#estimate').textContent=e instanceof Error?e.message:'Quote unavailable'
@@ -419,21 +465,29 @@ unit.onclick=()=>{
   amount.value=percentage?'100':'10'; quote()
 }
 $('#ticket').onsubmit=e=>{e.preventDefault();if(!submit.disabled)void execute()}
-async function execute(){
+async function execute(instant=false){
   if(!active()||submitting) return
-  const action=pending??{request:crypto.randomUUID(),order:order()}
-  pending=action
+  const original=displayed
+  if(!pending&&!instant&&(!original||JSON.stringify(original.input)!==JSON.stringify(order())))return quote()
   submitting=true
   status()
   ++quoteID
   submit.disabled=amount.disabled=true
   submit.textContent='Submitting…'
   try {
-    const fill=await api<Trade>('trade',action)
+    if(!pending){
+      const input=instant?order():original!.input
+      const q=instant?await api<Estimate>('estimate',{order:input},false):original!.q
+      if(!active()||tab!=='Trade'||ticker!==input.ticker)throw new Rejected('Order cancelled. Check market connection.')
+      pending={request:crypto.randomUUID(),protectedOrder:input,
+        protection:{bps:tolerance,total:q.total,lots:Math.round(q.shares*lotsPerShare)}}
+    }
+    const fill=await api<Trade>('trade',pending)
     pending=undefined
     $('#feedback').textContent=(fill.side==='buy'?'Bought ':'Sold ')+fill.shares+' '+fill.ticker+' at '+money(fill.unitCents)+' · '+money(fill.total)
   } catch(e) {
-    if(e instanceof Rejected && e.message!=='Market unavailable') { pending=undefined; $('#feedback').textContent=e.message }
+    if(!pending) $('#feedback').textContent=e instanceof Rejected?e.message:'Quote unavailable. No order sent.'
+    else if(e instanceof Rejected && e.message!=='Market unavailable') { pending=undefined; $('#feedback').textContent=e.message }
     else $('#feedback').textContent='Confirmation lost. Retry this same order to check the fill.'
   } finally {
     submitting=false
@@ -584,7 +638,7 @@ document.addEventListener('click',e=>{
   $('#feedback').textContent=''
   const instant=b.closest('#qbuy') && $<HTMLInputElement>('#instant').checked
   presets()
-  if(instant && active() && !pending && !sell) void execute()
+  if(instant && active() && !pending && !sell) void execute(true)
   else quote()
 })
 const quick=$('#quick'), grip=$('#grip')
@@ -604,7 +658,7 @@ const narrow=matchMedia('(max-width:960px)')
 quickVisibility(!narrow.matches)
 narrow.onchange=()=>quickVisibility(!narrow.matches)
 toggle('#toggle',quickVisibility)
-$('#grip button').onclick=()=>$('#toggle').click()
+$('#grip [aria-label="Close Quick Buy"]').onclick=()=>$('#toggle').click()
 toggle('#markers',on=>{showMarkers=on;draw()})
 toggle('#log',chart.log)
 toggle('#cursor',chart.cursor)

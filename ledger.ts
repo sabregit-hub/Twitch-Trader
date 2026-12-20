@@ -29,7 +29,7 @@ type Account = {
   boundary: number | null, opening: number, openingIncome: number,
   lastLive: number | null, progress: number, rewardDay: number, earned: number
 }
-export type Order = { ticker: string } & (
+export type Order = { ticker: string, protection?: { bps:number, total:number, lots:number } } & (
   { side: 'buy' | 'sell', shares: number, budget?: never, tbCents?:never, lots?:never } |
   { side: 'buy', budget: number, shares?: never, tbCents?:never, lots?:never } |
   { side:'buy'|'sell', tbCents:number, shares?:never, budget?:never, lots?:never } |
@@ -232,13 +232,27 @@ export class Ledger {
 
   trade(id: string, request: string, order: Order) {
     const { ticker, side, shares, budget } = order
-    const payload = JSON.stringify(order.tbCents!==undefined || order.lots!==undefined ?
-      [ticker,side,'fractional',order.tbCents,order.lots] : [ticker, side, shares, budget])
+    const fields = order.tbCents!==undefined || order.lots!==undefined ?
+      [ticker,side,'fractional',order.tbCents,order.lots] : [ticker, side, shares, budget]
+    const guard=order.protection
+    if(guard!==undefined) {
+      if(!guard || !Number.isSafeInteger(guard.bps) || guard.bps<0 || guard.bps>5000 ||
+        !Number.isSafeInteger(guard.total) || guard.total<1 || !Number.isSafeInteger(guard.lots) || guard.lots<1)
+        throw Error('Invalid slippage settings')
+      fields.push('slippage',guard.bps,guard.total,guard.lots)
+    }
+    const payload=JSON.stringify(fields)
     return this.#apply(id, request, 'trade', payload, (a, now) => {
       const recent = this.#db.prepare("SELECT count(*) AS n FROM events WHERE id=? AND kind='trade' AND at>?")
         .get(id, now - 1000)!
       if (Number(recent.n) >= this.#rules.tradesPerSecond) throw Error('Trade rate exceeded')
       const q = quote(this.#stock(ticker), order)
+      if(guard) {
+        // Compare average unit prices exactly, including cent rounding and fractional fills.
+        const actual=BigInt(q.total)*BigInt(guard.lots)*10000n
+        const limit=BigInt(guard.total)*BigInt(toLots(q.shares))*BigInt(10000+(side==='buy'?guard.bps:-guard.bps))
+        if(side==='buy'?actual>limit:actual<limit) throw Error('Slippage exceeded. Review the new quote.')
+      }
       const p = a.positions[ticker] ?? { shares: 0, cost: 0 }
       if (a.anchor === null) {
         a.anchor = a.boundary = now

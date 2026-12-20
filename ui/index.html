@@ -41,7 +41,7 @@
             <button id="minus" title="Zoom out" aria-label="Zoom out"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M6 10h8m1 5 7 7"/></svg></button>
           </aside>
           <div id="chart"></div><div id="ohlc"></div>
-          <div id="quick"><div id="grip"><span>⠿</span> <label title="Buy immediately when you click a buy amount"><input type="checkbox" id="instant"> Quick Buy</label> <button aria-label="Close Quick Buy">×</button></div>
+          <div id="quick"><div id="grip"><span>⠿</span> <label title="Buy immediately when you click a buy amount"><input type="checkbox" id="instant"> Quick Buy</label> <button type="button" class="slip" id="qslip" aria-label="Quick Buy slippage"></button><button aria-label="Close Quick Buy">×</button></div>
             <div class="quickBody"><div class="line">Buy <span id="qcash"></span></div><div id="qbuy"></div>
             <div class="line">Sell <span id="qheld"></span></div><div id="qsell"></div></div>
             <div id="qstats"></div>
@@ -60,7 +60,7 @@
         <label for="amount">Amount</label>
         <div class="amount"><input id="amount" inputmode="decimal" autocomplete="off" value="10" maxlength="14"><button type="button" id="unit" disabled>TBucks</button></div>
         <div id="sizes"></div>
-        <div id="estimate"></div>
+        <button type="button" class="slip" id="slip"></button><div id="estimate"></div>
         <button id="submit" disabled>Buy</button>
         <div id="feedback" role="status"></div>
         <div id="holding"></div>

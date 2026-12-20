@@ -144,6 +144,29 @@ test('persistent SQLite restart, replay, pause and conflicting concurrent transa
   assert.deepEqual((await api(0, 'portfolio')).positions, [])
 })
 
+test('slippage protects fractional buys and sells, validates bounds and preserves retries',async t=>{
+  const {api}=await fixture(t)
+  let owned=0
+  for(const side of ['buy','sell']){
+    const protectedOrder=side==='buy'?{ticker,side,tbCents:10000}:{ticker,side,lots:owned}
+    const q=await api(0,'estimate',{order:protectedOrder})
+    const lots=Math.round(q.shares*1e6)
+    const send=(bps:number,total:number,status=409)=>api(0,'trade',{
+      request:'guard-'+side,protectedOrder,protection:{bps,total,lots}
+    },status)
+    const before=await api(0,'portfolio')
+    if(side==='buy')for(const bad of [-1,0.1,5001])assert.match((await send(bad,q.total)).error,/Invalid slippage/)
+    const adverse=side==='buy'?0.9:1.1
+    assert.match((await send(100,Math.round(q.total*adverse))).error,/Slippage exceeded/)
+    assert.equal((await api(0,'portfolio')).cash,before.cash)
+    assert.equal((await api(0,'history')).length,side==='buy'?0:1)
+    const receipt=await send(0,q.total,200)
+    owned=Math.round(receipt.shares*1e6)
+    assert.deepEqual(await send(0,q.total,200),receipt)
+    assert.match((await send(1,q.total)).error,/Request conflict/)
+  }
+})
+
 test('capacity, invalid payloads and untrusted player fields', async t => {
   const { api, connect } = await fixture(t)
   await connect(0)

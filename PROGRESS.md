@@ -1,4 +1,10 @@
-# Phase 8 — public beta 0.7.4 pending Google review
+# 0.7.5 — slippage settings, source only
+
+Shared 1% default, 0.5/1/2/5% presets and 0–50% custom tolerance stored locally. Normal orders use the displayed estimate. Quick Buy requests a fresh estimate on click. The ledger compares exact average fill prices atomically, including the original protection on retries. Old clients remain supported. Old servers reject protected orders. No priority fees or bribes.
+
+Strict checks, 55 backend and simulation tests, three Chrome tests and one UI test passed. No live changes. Next task is to deploy the compatible Worker before installing 0.7.5 and verify a hosted protected fill when authorised. Leave the submitted 0.7.4 package unchanged during review.
+
+## Phase 8 — public beta 0.7.4 pending Google review
 
 Worker 967d87a4 deployed on Free, open to 50 linked Twitch accounts per round, one panel each. Store distribution public, all regions, free. Google confirmed submission. Automatic publication disabled. Staging expires 30 days after approval.
 
