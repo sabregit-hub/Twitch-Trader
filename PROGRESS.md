@@ -1,4 +1,12 @@
-# Phase 8 — private draft 0.7.3
+# Phase 8 — public beta 0.7.4 pending Google review
+
+Worker 967d87a4 deployed on Free, open to 50 linked Twitch accounts per round, one panel each. Store distribution public, all regions, free. Google confirmed submission. Automatic publication disabled. Staging expires 30 days after approval.
+
+Strict checks, 54 engine/backend, three Chrome and one UI test passed. Local open-mode burst with synthetic identities confirmed 50 simultaneous sockets and 150 fills with identical updates, positive cash and correct holdings. Hosted support, privacy and OAuth start returned 200, anonymous portfolio 401. No sustained production load test. Daily limits can still interrupt play. No custom slippage guard or priority fees.
+
+Next task is to check Google's decision and resolve Twitch branding and data permissions before manual publication. Check signed install when available and monitor daily usage. Deletion and re-entry can reset starting funds.
+
+## Previous private draft 0.7.3
 
 Uploaded and verified the package, listing and reviewer instructions. Worker e918eee7 hosts the isolated 30-minute demo, updated privacy and support pages and confirmed account deletion. Live access remains FundedRS only. No submission or paid changes.
 

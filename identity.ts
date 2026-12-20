@@ -2,7 +2,7 @@ import { Revoked, Twitch } from './twitch.ts'
 
 import { storeId } from './extension/config.ts'
 
-const betaLimit=100
+export const betaLimit=50
 const encode = (s: string) => new TextEncoder().encode(s)
 const base64 = (data: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(data)))
 const digest = async (s: string) => base64(await crypto.subtle.digest('SHA-256', encode(s)))

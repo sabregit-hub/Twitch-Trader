@@ -483,7 +483,7 @@ test('store redirects, origin binding and concurrent beta seats survive restart'
         assert.equal((await finish('test')).status,403)
         assert.deepEqual(await (await (await begin())('test')).json(),{error:'Invite required'})
       }else if(!winner){
-        const a=await begin('seed99'),b=await begin()
+        const a=await begin('seed49'),b=await begin()
         const results=await Promise.all([a('test'),b('alternate')])
         assert.deepEqual(results.map(r=>r.status).sort(),[200,403])
         winner=results[0].ok?'test':'alternate'

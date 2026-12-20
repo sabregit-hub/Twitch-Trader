@@ -550,7 +550,7 @@ async function connect() {
 function retry() {
   if(closed){linked=false;return}
   linked=false; status()
-  if(embedded) $('#error').textContent='Market disconnected. Retrying…'
+  if(embedded) $('#error').textContent='Market busy or disconnected. Retrying…'
   clearTimeout(retryTimer)
   if(!closed) retryTimer=window.setTimeout(connect,reconnect)
   reconnect=Math.min(10000,reconnect*2)

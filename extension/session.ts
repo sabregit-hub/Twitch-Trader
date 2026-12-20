@@ -67,7 +67,7 @@ export async function extensionSession():Promise<Session> {
   await chrome.storage.session.remove(['login','listings'])
   await chrome.storage.local.remove('watch')
   const dialog=document.createElement('dialog')
-  dialog.innerHTML=`<h2>Connect Twitch Account</h2><p>Use your Twitch ID to link this virtual portfolio. Your login and display name are used during this session. Sharing your buyer photo and leaderboard results is opt-in. Posting a callout shares your name and holding value.</p>
+  dialog.innerHTML=`<h2>Connect Twitch Account</h2><p>${cfg.demo?"Live beta · 50 accounts, one live panel per player. ":""}Use your Twitch ID to link this virtual portfolio. Your login and display name are used during this session. Sharing your buyer photo and leaderboard results is opt-in. Posting a callout shares your name and holding value.</p>
     ${cfg.rewards?'<label><input type="checkbox"> Report live playback on listed channels every minute for viewing income, even with this window closed.</label>':''}
     <button>Connect Twitch Account</button>
     ${cfg.demo?'<hr><p>Explore a separate simulated market with fictional channels and bots. No Twitch login. Demo trades and callouts can be seen by other guests. Sessions last up to 30 minutes.</p><button id="demo">Try demo</button>':''}
@@ -110,7 +110,7 @@ export async function extensionSession():Promise<Session> {
         dialog.close(); dialog.remove()
         resolve(login)
       } catch (error) {
-        dialog.querySelector('[role=alert]')!.textContent=error instanceof Error && error.message==='Invite required'?'Invite-only beta. This Twitch account is not on the guest list.':error instanceof Error && error.message==='Beta full'?'The beta is full. Existing players can still sign in.':'Connection failed or cancelled. Try again.'
+        dialog.querySelector('[role=alert]')!.textContent=error instanceof Error && error.message==='Invite required'?'Invite-only beta. This Twitch account is not on the guest list.':error instanceof Error && error.message==='Beta full'?'All 50 accounts are taken. Existing players can still sign in. Try the demo if available.':'Connection failed or cancelled. Try again.'
         busy(false)
       }
     }

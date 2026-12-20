@@ -1,15 +1,15 @@
-# Twitch Trader — Private Beta | Chrome Web Store draft
+# Twitch Trader — Beta | Chrome Web Store draft
 
 ## Owner checklist
 1. Developer registration and publisher declaration completed. Keep account access private.
-2. Existing draft nkiophgiipichpccejbjepknlfnebaej has package 0.7.3, English Games listing and artwork saved. Use the existing listing for updates. Never create a duplicate or upload the listing kit.
+2. Existing draft nkiophgiipichpccejbjepknlfnebaej has package 0.7.4, English Games listing and artwork saved. Use the existing listing for updates. Never create a duplicate or upload the listing kit.
 3. Both callback URLs confirmed in Twitch. Test the signed store build before widening access. Keep the existing unpacked callback.
 4. Google verified sabregit@gmail.com. The draft links to https://twitch-trader-beta.trader-c10d4f26.workers.dev/privacy and https://twitch-trader-beta.trader-c10d4f26.workers.dev/support. Check data permissions and deletion across rounds before publisher certification.
-5. Distribution saved as Private, free of charge. Review the actual eligible Google accounts and territories. Limit initially to owner plus one concurrent tester. Separately verify each Twitch login via Helix and allowlist permanent IDs. Avoid changing the ledger. Do not broaden access for reviewers.
+5. Free, public distribution. Enforce the 50-account limit on the server. Keep the demo separate.
 6. Test the separate Try demo environment before submission. Never provide the owner's credentials or app secrets. Request deferred publishing if available. Verify installation from the store before inviting more testers.
 
 ## Listing
-Name — Twitch Trader — Private Beta
+Name — Twitch Trader — Beta
 Category — Games (or closest available entertainment category)
 Language — English
 Price — Free
@@ -17,7 +17,7 @@ Icon — Icon.png | Small promotional tile — Promo.png
 Screenshots — 01-Market, 02-Trade, 03-Portfolio. Actual game UI captured locally using fictional demonstration accounts and simulated data. Check final appearance against signed build.
 
 ## Description to paste
-Approved Google testers can try the simulated demo without signing in to Twitch. Playing in the live beta requires a separate Twitch invitation.
+Free public beta. The live market is limited to the first 50 linked Twitch accounts with one live panel per player. If full, try the separate simulated demo without signing in to Twitch.
 
 Play a fictional stock market alongside Twitch. Open the graph icon in Twitch navigation or the player controls. The extension reads the channel path on Twitch to select a listed streamer. Sign in with Twitch to keep your portfolio across sessions.
 
@@ -26,21 +26,21 @@ Play a fictional stock market alongside Twitch. Open the graph icon in Twitch na
 • Follow your holdings, trading results and personal daily reset.
 • Choose whether to appear in rankings. Posting a stock callout shares your message and position value with beta participants.
 
-Prices reflect audience changes, simulated market activity and orders. Labelled test bots trade alongside invited players. Screenshots use simulated examples. Beta balances and history may reset. Viewing income is disabled.
+Prices reflect audience changes, simulated market activity and orders. Labelled test bots trade alongside players. Screenshots use simulated examples. Beta balances and history may reset. Viewing income is disabled.
 
 TBucks are fictional. No deposits, purchases for real money, withdrawals, prizes or cash value. No ownership interest in any streamer. Unofficial and independent of Twitch and featured creators.
 
 ## Privacy practices draft
 Single purpose — Play a shared virtual streamer trading game inside Twitch.
 storage — Remember panel position and size, session state, listed channels and panel verification data.
-identity — Use Chrome's interactive web authentication flow to link an invited Twitch account. No Google profile or Twitch password requested by the extension.
+identity — Use Chrome's interactive web authentication flow to link a Twitch account. No Google profile or Twitch password requested by the extension.
 Hosted backend — HTTPS and WSS to twitch-trader-beta.trader-c10d4f26.workers.dev for access checks, account state, trades, chart data, rankings and callouts.
 Twitch site access — Insert the two entry buttons, detect Twitch navigation and select the current listed channel. No general browsing access.
 Remote code — No. Packaged scripts implement the client. External inputs are OAuth responses, game data and profile images.
 Disclose personal identifiers, authentication information and user-generated callouts (personal communications where applicable). Include Twitch channel context/website content, game actions and any applicable web history or user activity categories after verifying the final data flow. Review network IP handling and support email processing. No actual bank, payment or real investment information. Confirm all limited-use declarations personally against the final policy before certifying.
 
 ## Reviewer instructions
-Visit https://www.twitch.tv/directory. Click the graph icon in the top navigation, then Try demo in the connection dialog. No Twitch credentials are needed. Verify DEMO · BOTS. Open a stock, leave Quick Buy unchecked, enter 1 TB and press Buy. Check Portfolio, then return to Trade to sell. Inspect Leaderboard. Portfolio → End demo erases this temporary guest and returns to sign-in. The isolated market uses fictional channels and the same trading engine. Live Twitch data and account features require an invited Twitch identity. No purchase is involved.
+Visit https://www.twitch.tv/directory. Click the graph icon in the top navigation, then Try demo in the connection dialog. No Twitch credentials are needed. Verify DEMO · BOTS. Open a stock, leave Quick Buy unchecked, enter 1 TB and press Buy. Check Portfolio, then return to Trade to sell. Inspect Leaderboard. Portfolio → End demo erases this temporary guest and returns to sign-in. The isolated market uses fictional channels and the same trading engine. Live Twitch data and account features require a Twitch account and available capacity. No purchase is involved.
 
 ## Tester instructions
-Use the approved Google profile and private listing link. Disable any unpacked test copy first. Install, refresh Twitch, open the graph icon and connect the approved Twitch account. Start with 10,000 virtual TB. Daily trading results reset every 24 hours from your first fill. Market orders may move the quote. A liquidation value above 1,000 TB permits a callout every five minutes per stock. Do not post personal information, abuse other testers or manipulate rankings. Report bugs to sabregit@gmail.com with UTC time, browser version, stock, expected and actual results. Redact personal data. Never include tokens, login URLs or secrets.
+Disable any unpacked test copy first. Install, refresh Twitch, open the graph icon and connect your Twitch account. Start with 10,000 virtual TB. Daily trading results reset every 24 hours from your first fill. Market orders may move the quote. A liquidation value above 1,000 TB permits a callout every five minutes per stock. Do not post personal information, abuse other testers or manipulate rankings. Report bugs to sabregit@gmail.com with UTC time, browser version, stock, expected and actual results. Redact personal data. Never include tokens, login URLs or secrets.

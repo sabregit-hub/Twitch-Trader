@@ -21,18 +21,18 @@ for(const entry of ['content','background']) {
 }
 if(beta){
   const manifest=JSON.parse(files['manifest.json'])
-  manifest.name='Twitch Trader — Private Beta'
-  manifest.description='Invite-only virtual streamer market. Includes simulated traders. No cash value.'
-  manifest.version='0.7.3'
+  manifest.name='Twitch Trader — Beta'
+  manifest.description='Virtual streamer market. Includes simulated traders. No cash value.'
+  manifest.version='0.7.4'
   if(store){
     delete manifest.key
-    manifest.description='Unofficial virtual trading game for Twitch viewers. Try a simulated demo or join the invite-only beta. No cash value.'
+    manifest.description='Unofficial virtual trading game for Twitch viewers. Try a simulated demo or join the 50-player beta. No cash value.'
     manifest.icons=Object.fromEntries([16,32,48,128].map(size=>[size,'icon'+size+'.png']))
   }
   manifest.host_permissions=[endpoint+'/*']
   manifest.content_security_policy.extension_pages="script-src 'self'; object-src 'none'; connect-src "+endpoint+' '+endpoint.replace('https:','wss:')+"; base-uri 'none'"
   files['manifest.json']=JSON.stringify(manifest,null,2)
-  files['index.html']=files['index.html'].replace('Local market','Private beta')
+  files['index.html']=files['index.html'].replace('Local market','Beta')
   for(const file of ['app.js','background.js']){
     files[file]=files[file].replaceAll('http://127.0.0.1:8787',endpoint)
     if(!files[file].includes(endpoint)||files[file].includes('127.0.0.1')) throw Error('Incorrect beta endpoint')

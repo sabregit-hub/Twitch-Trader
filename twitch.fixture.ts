@@ -56,7 +56,7 @@ export function providerScript(beta=false){return buildSync({ bundle:true, write
       async fetch(req) {
         now += Number(req.headers.get('test-ms'))
         mode = req.headers.get('test-mode') || ''
-        if(mode==='seed99')this.ctx.storage.sql.exec("WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<99) INSERT INTO links SELECT 'seed'||n,'tw-seed'||n FROM ids")
+        if(mode==='seed49')this.ctx.storage.sql.exec("WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<49) INSERT INTO links SELECT 'seed'||n,'tw-seed'||n FROM ids")
         if(globalThis.overlap && req.url==='https://internal.invalid/check-feed'){
           const scheduled=this.alarm()
           const check=await super.fetch(req)

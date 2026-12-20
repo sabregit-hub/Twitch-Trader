@@ -2,7 +2,7 @@ import { bots, decision } from './bots.ts'
 import { Frames, MarketSql, interval } from './frames.ts'
 import { Ledger, type Store, type Order } from './ledger.ts'
 import { Audience, Twitch, playback, period, type TwitchConfig } from './twitch.ts'
-import { Identity } from './identity.ts'
+import { Identity, betaLimit } from './identity.ts'
 import { initial } from './market.ts'
 import { channels } from './demo.ts'
 import { allowedExtension, callback } from './extension/config.ts'
@@ -105,6 +105,8 @@ export class Market {
   #excess={requests:0,reads:0,writes:0}
   // Soft limits per resident reporting window. Rejected requests still count at the edge.
   constrained(write=false) {
+    // Open beta permits bursts of simultaneous sign-ins, reads and fills.
+    if(this.env.OPEN_BETA) return this.requests>1200 || this.sql.reads>=150000 || (write && this.sql.writes>=3600)
     if(this.env.INVITES) return this.requests+this.#excess.requests>120 ||
       this.sql.reads+this.#excess.reads>=7500 || (write && this.sql.writes+this.#excess.writes>=220)
     return this.env.BETA && (this.requests>48 || this.sql.reads>=2500 || (write && this.sql.writes>=32))
@@ -247,7 +249,7 @@ export class Market {
       console.log('Market usage', { elapsedMs: now - this.reportedAt, requests: this.requests,
         marketRowsRead:this.sql.reads, marketRowsWritten:this.sql.writes,
         sockets: this.ctx.getWebSockets().length, bytes: this.sql.databaseSize })
-      if(this.env.INVITES){
+      if(this.env.INVITES && !this.env.OPEN_BETA){
         const excess=this.#excess
         excess.requests=Math.max(0,excess.requests+Math.min(120,this.requests)-48)
         excess.reads=Math.max(0,excess.reads+this.sql.reads-2500)
@@ -427,7 +429,8 @@ export class Market {
           case '/leaderboard': return json(this.rankings())
           case '/socket': {
             if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'Upgrade required')
-            if (this.ctx.getWebSockets().length >= (this.env.BETA?2:64) || this.ctx.getWebSockets(id).length >= 2)
+            const open = this.env.OPEN_BETA && !this.env.REVIEW
+            if (this.ctx.getWebSockets().length >= (open ? betaLimit : this.env.BETA ? 2 : 64) || this.ctx.getWebSockets(id).length >= (open ? 1 : 2))
               return fail(429, 'Connection limit')
             const [client, server] = Object.values(new WebSocketPair())
             this.ctx.acceptWebSocket(server, [id])

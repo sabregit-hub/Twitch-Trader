@@ -12,13 +12,14 @@ const order = (request: string, shares = 1, side = 'buy') => ({ request, order: 
 type Snapshot = { version: number, minute: number, status: string,
   stocks: { ticker: string, price: number, candle: { volume: number, close: number } }[] }
 
-async function fixture(t: TestContext, count = 3, beta = false, capped=false) {
+async function fixture(t: TestContext, count = 3, beta = false, capped=false, open=false) {
   const dir = mkdtempSync(join(tmpdir(), 'trader-local-'))
   const ids = Array.from({ length: count }, (_, i) => 'user' + i)
   const users = Object.fromEntries(ids.map(id => [id, randomUUID()]))
   const sockets: WebSocket[] = []
   // Diagnostics are injected only into the isolated load-test bundle.
   const script=beta?bundle().replace('this.requests++;', `
+    ${open ? "this.env.OPEN_BETA=true;" : ""}
     if(new URL(req.url).pathname==='/day') {
       let at=this.frames.latest().frame.at;
       const {reads,writes}=this.sql;
@@ -159,8 +160,8 @@ test('capacity, invalid payloads and untrusted player fields', async t => {
   for (const r of failed) assert.match(String(r.reason), /Slow down/)
 })
 
-for(const size of [4,24,64]) test('beta load: '+size+' sockets, shared fills and Trade views', async t => {
-  const { api, connect, ids } = await fixture(t, size, true)
+for(const size of [4,24,50,64]) test('beta load: '+size+' sockets, shared fills and Trade views', async t => {
+  const { api, connect, ids } = await fixture(t, size, true, size===50, size===50)
   const clients = await Promise.all(ids.map((_, i) => connect(i)))
   const metrics=()=>api(0,'metrics')
   const baseline=await metrics()
@@ -206,7 +207,7 @@ for(const size of [4,24,64]) test('beta load: '+size+' sockets, shared fills and
   assert.ok(end.writes>warm.writes)
   t.diagnostic(JSON.stringify({...end,orders:latencies.length,ms:Math.round(elapsed),
     p95:Math.round(latencies[Math.ceil(latencies.length*.95)-1]),coldReads:cold.reads-baseline.reads,warmReads:warm.reads-cold.reads}))
-  if(size===64) await assert.rejects(connect(0),/Socket failed/)
+  if(size===64 || size===50) await assert.rejects(connect(0),/Socket failed/)
 })
 
 test('beta admission and write limits preserve confirmed balances',async t=>{

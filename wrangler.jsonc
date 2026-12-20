@@ -6,7 +6,7 @@
   "workers_dev":true,
   "preview_urls":false,
   "observability":{"enabled":false},
-  "vars":{"PAUSE":"0","TEST_BOTS":"1","REVIEW_DEMO":"1"},
+  "vars":{"OPEN_BETA":"1","PAUSE":"0","TEST_BOTS":"1","REVIEW_DEMO":"1"},
   "durable_objects":{"bindings":[{"name":"MARKET","class_name":"BetaMarket"}]},
   "migrations":[{"tag":"beta-v1","new_sqlite_classes":["BetaMarket"]}]
 }
